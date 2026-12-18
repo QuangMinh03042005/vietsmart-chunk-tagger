@@ -126,13 +126,18 @@ $env:TAGGER_ARTIFACT_DIR="artifacts/smoke-v0.1.0"
 uv run tagger-api
 ```
 
-### 4.3. Đánh giá trực tiếp trên `rag.db` của `vietsmart-rag`
+### 4.3. Đánh giá trên bộ Gold Benchmark & `rag.db` của `vietsmart-rag`
 
 ```powershell
+# Chấm điểm trên bộ Gold Eval chuẩn (142 chunks đã kiểm duyệt từ rag.db, chạy được cả trên Colab)
+uv run tagger-train eval-gold --artifact artifacts/v0.1.0 --gold eval/rag_gold_v1.jsonl
+
+# Đánh giá toàn bộ 5.234 chunks của rag.db kèm điểm Gold Eval
 uv run tagger-train eval-rag `
-  --artifact artifacts/smoke-v0.1.0 `
+  --artifact artifacts/v0.1.0 `
   --rag-db ../vietsmart-rag/data/rag-core/rag.db `
-  --output-report reports/rag_eval_smoke.json
+  --gold eval/rag_gold_v1.jsonl `
+  --output-report reports/rag_eval_v0.1.0.json
 ```
 
 Để xuất 120 chunk mẫu từ `rag.db` ra file JSONL phục vụ chấm nhãn tay (tạo tập Gold Eval):

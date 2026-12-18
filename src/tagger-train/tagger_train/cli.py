@@ -8,7 +8,11 @@ from pathlib import Path
 
 from tagger_train.config import PipelineConfig
 from tagger_train.data.split import prepare_dataset
-from tagger_train.rag_eval import evaluate_on_rag_db, export_rag_sample_for_labeling
+from tagger_train.rag_eval import (
+    evaluate_on_gold_jsonl,
+    evaluate_on_rag_db,
+    export_rag_sample_for_labeling,
+)
 from tagger_train.trainer import run_training
 
 
@@ -55,6 +59,26 @@ def _build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--limit", type=int, default=None, help="Giới hạn số chunk đọc thử")
     p_eval.add_argument("--batch-size", type=int, default=128, help="Batch size khi suy luận")
     p_eval.add_argument("--device", default="auto", help="Thiết bị: auto | cpu | cuda")
+
+    p_gold = sub.add_parser(
+        "eval-gold",
+        help="Chấm điểm model trực tiếp trên bộ Gold Eval tự chứa (eval/rag_gold_v1.jsonl)",
+    )
+    p_gold.add_argument("--artifact", type=Path, required=True, help="Thư mục artifact")
+    p_gold.add_argument(
+        "--gold",
+        type=Path,
+        default=Path("eval/rag_gold_v1.jsonl"),
+        help="Đường dẫn file Gold JSONL",
+    )
+    p_gold.add_argument(
+        "--output-report",
+        type=Path,
+        default=None,
+        help="File JSON lưu báo cáo (tuỳ chọn)",
+    )
+    p_gold.add_argument("--batch-size", type=int, default=64, help="Batch size khi suy luận")
+    p_gold.add_argument("--device", default="auto", help="Thiết bị: auto | cpu | cuda")
 
     p_sample = sub.add_parser(
         "export-rag-sample",
@@ -125,6 +149,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                 indent=2,
             )
         )
+        return 0
+
+    if args.command == "eval-gold":
+        report = evaluate_on_gold_jsonl(
+            args.artifact,
+            args.gold,
+            output_report=args.output_report,
+            batch_size=args.batch_size,
+            device=args.device,
+        )
+        print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
 
     if args.command == "export-rag-sample":

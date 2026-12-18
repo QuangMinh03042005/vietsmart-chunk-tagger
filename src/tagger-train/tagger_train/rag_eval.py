@@ -179,3 +179,89 @@ def evaluate_on_rag_db(
         encoding="utf-8",
     )
     return report
+
+
+def evaluate_on_gold_jsonl(
+    artifact_dir: Path,
+    gold_jsonl: Path,
+    *,
+    output_report: Path | None = None,
+    batch_size: int = 64,
+    device: str = "auto",
+) -> dict[str, Any]:
+    """Chấm điểm trực tiếp trên file Gold JSONL tự chứa (chạy được cả trên Colab lẫn Local)."""
+    if not gold_jsonl.is_file():
+        raise FileNotFoundError(f"Không tìm thấy file Gold JSONL: {gold_jsonl}")
+
+    tagger = ChunkTagger.from_artifact(artifact_dir, device=device)
+    taxonomy = tagger.taxonomy
+    valid_ids = set(taxonomy.label_ids)
+
+    rows = [
+        json.loads(line)
+        for line in gold_jsonl.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    inputs = [
+        ChunkInput(
+            chunk_id=str(r["chunk_id"]),
+            title=str(r.get("title", "")),
+            section_path=str(r.get("section_path", "")),
+            text=str(r["text"]),
+        )
+        for r in rows
+    ]
+    preds = tagger.predict_batch(inputs, batch_size=batch_size)
+
+    def _compute_subset(indices: list[int]) -> dict[str, Any]:
+        y_true = np.asarray(
+            [
+                taxonomy.encode_multi_hot(
+                    [str(x) for x in rows[i].get("labels", []) if str(x) in valid_ids]
+                )
+                for i in indices
+            ],
+            dtype=np.float64,
+        )
+        y_prob = np.asarray(
+            [
+                [
+                    {s.label_id: s.probability for s in preds[i].scores}[lid]
+                    for lid in taxonomy.label_ids
+                ]
+                for i in indices
+            ],
+            dtype=np.float64,
+        )
+        m = evaluate_predictions(y_true, y_prob, tagger.thresholds, taxonomy.label_ids)
+        return {
+            "chunks": len(indices),
+            "metrics": m.summary_dict(),
+            "per_label_f1": m.per_label_f1,
+        }
+
+    all_idx = list(range(len(rows)))
+    overall = _compute_subset(all_idx)
+
+    by_kind: dict[str, Any] = {}
+    kinds = sorted({str(r.get("kind", "unknown")) for r in rows})
+    for k in kinds:
+        k_idx = [i for i, r in enumerate(rows) if str(r.get("kind", "unknown")) == k]
+        if k_idx:
+            by_kind[k] = _compute_subset(k_idx)["metrics"] | {"chunks": len(k_idx)}
+
+    report: dict[str, Any] = {
+        "model_version": tagger.metadata.model_version,
+        "gold_path": str(gold_jsonl),
+        "total_gold_chunks": len(rows),
+        "overall_metrics": overall["metrics"],
+        "per_label_f1": overall["per_label_f1"],
+        "by_document_kind": by_kind,
+    }
+    if output_report is not None:
+        output_report.parent.mkdir(parents=True, exist_ok=True)
+        output_report.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    return report
