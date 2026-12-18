@@ -150,7 +150,7 @@ uv run tagger-train export-rag-sample `
 
 1. Push code lên GitHub (hoặc tag phiên bản, ví dụ `v0.1.0`).
 2. Mở `notebooks/colab_train.ipynb` trên Google Colab (chọn Runtime **T4 GPU**).
-3. Chạy 5 cell để tải dữ liệu Hugging Face (`undertheseanlp/UTS_VLC` + `BaoNhan/Vietnam_News_3_Sources`), huấn luyện `TextCNNClassifier` và lưu `artifacts/v0.1.0/` vào Google Drive.
+3. Chạy 5 cell để tải dữ liệu Hugging Face công khai (`undertheseanlp/UTS_VLC` split `2026`), huấn luyện `TextCNNClassifier` và lưu `artifacts/v0.1.0/` vào Google Drive.
 4. Tải thư mục `artifacts/v0.1.0/` về máy local để chạy `tagger-api` hoặc đánh giá bằng `tagger-train eval-rag`.
 
 ---

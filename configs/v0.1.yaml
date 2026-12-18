@@ -11,22 +11,23 @@ data:
   sources:
     - kind: "huggingface"
       name: "undertheseanlp/UTS_VLC"
-      split: "train"
+      split: "2026"
       max_docs: 400
-      max_chunks_per_doc: 30
+      max_chunks_per_doc: 40
       text_fields: ["content", "text", "body"]
       title_fields: ["title", "doc_title", "name"]
       category_fields: ["type", "category", "domain"]
       default_domain: "phap_luat_hanh_chinh"
-    - kind: "huggingface"
-      name: "BaoNhan/Vietnam_News_3_Sources"
-      split: "train"
-      max_docs: 4000
-      max_chunks_per_doc: 3
-      text_fields: ["content", "text", "abstract", "description"]
-      title_fields: ["title", "headline"]
-      category_fields: ["category", "topic", "label_name", "label"]
-      default_domain: null
+    # Tạm tắt vì dataset gated cần được duyệt quyền truy cập + HF_TOKEN trên Colab:
+    # - kind: "huggingface"
+    #   name: "BaoNhan/Vietnam_News_3_Sources"
+    #   split: "train"
+    #   max_docs: 4000
+    #   max_chunks_per_doc: 3
+    #   text_fields: ["content", "text", "abstract", "description"]
+    #   title_fields: ["title", "headline"]
+    #   category_fields: ["category", "topic", "label_name", "label"]
+    #   default_domain: null
 
 tokenizer:
   max_vocab_size: 30000
