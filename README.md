@@ -39,29 +39,24 @@ flowchart LR
 
 ---
 
-## 2. Sơ đồ chi tiết kiến trúc Model v0.1.0 (`TextCNNClassifier`)
+## 2. Sơ đồ chi tiết kiến trúc Model `v0.2.0` (`BiGRUAttentionClassifier` + `SubwordBPE`)
 
-Chi tiết toán học và lý do thiết kế xem thêm tại [docs/model_architecture.md](docs/model_architecture.md).
+Chi tiết cả hai kiến trúc (`v0.2.0` `BiGRUAttentionClassifier` và `v0.1.0` `TextCNNClassifier`) xem thêm tại [docs/model_architecture.md](docs/model_architecture.md).
 
 ```mermaid
 flowchart TD
-  IN["Chunk Input: title + ' | ' + section_path + '\n' + text"] --> NORM["normalize_text() + WordVocab.encode()<br/>input_ids [B, L] & valid_mask [B, L] (pad_id=0)"]
-  NORM --> EMB["nn.Embedding(V, 128, padding_idx=0) + Dropout(0.15)<br/>[B, L, 128] → Transpose → [B, 128, L]"]
+  IN["Chunk Input: title + ' | ' + section_path + '\n' + text"] --> BPE["normalize_text() + SubwordBPETokenizer<br/>Ghim &lt;pad&gt;=0, &lt;unk&gt;=1, &lt;num&gt;=2, &lt;table&gt;=3 · input_ids [B, L]"]
+  BPE --> EMB["nn.Embedding(V≈12000, 160, padding_idx=0) + Dropout(0.15)<br/>[B, L, 160]"]
+  EMB --> GRU["Packed 2-Layer Bidirectional GRU (hidden=160×2)<br/>H: [B, L_max, 320] (bất biến tuyệt đối với &lt;pad&gt;)"]
 
-  EMB --> C2["Conv1d(128→128, k=2) + ReLU<br/>[B, 128, L-1]"]
-  EMB --> C3["Conv1d(128→128, k=3) + ReLU<br/>[B, 128, L-2]"]
-  EMB --> C4["Conv1d(128→128, k=4) + ReLU<br/>[B, 128, L-3]"]
-  EMB --> C5["Conv1d(128→128, k=5) + ReLU<br/>[B, 128, L-4]"]
+  GRU --> ATTN["Multi-Head Attention Pool (K=4)<br/>[B, 320]"]
+  GRU --> MAXP["MaskedMaxPool<br/>[B, 320]"]
+  GRU --> MEANP["MaskedMeanPool<br/>[B, 320]"]
 
-  C2 --> P2["MaskedMaxPool ⊕ MaskedMeanPool<br/>[B, 256]"]
-  C3 --> P3["MaskedMaxPool ⊕ MaskedMeanPool<br/>[B, 256]"]
-  C4 --> P4["MaskedMaxPool ⊕ MaskedMeanPool<br/>[B, 256]"]
-  C5 --> P5["MaskedMaxPool ⊕ MaskedMeanPool<br/>[B, 256]"]
+  ATTN & MAXP & MEANP --> CAT["Concat Triple Pool → [B, 960]"]
+  CAT --> HEAD["LayerNorm(960) → Linear(960→320) + GELU → Linear(320→14)<br/>Raw Logits z: [B, 14]"]
 
-  P2 & P3 & P4 & P5 --> CAT["Concat 4 nhánh → [B, 1024]"]
-  CAT --> HEAD["LayerNorm(1024) → Dropout(0.30) → Linear(1024 → 14)<br/>Raw Logits z: [B, 14]"]
-
-  HEAD -->|"Training"| LOSS["BCEWithLogitsLoss(pos_weight)"]
+  HEAD -->|"Training (v0.2)"| LOSS["AsymmetricLoss (γ_pos=1, γ_neg=2, clip=0.05)"]
   HEAD -->|"Inference"| PRED["Sigmoid p = σ(z) ≥ τ_c (thresholds.json)"]
 ```
 
@@ -73,11 +68,15 @@ flowchart TD
 vietsmart-chunk-tagger/
 ├── configs/
 │   ├── taxonomy.yaml          # 14 nhãn cố định (8 domain + 6 function)
-│   ├── v0.1.yaml              # Cấu hình train chính thức trên Google Colab
-│   └── smoke.yaml             # Cấu hình chạy thử E2E offline trên CPU trong vài giây
+│   ├── v0.2.yaml              # Cấu hình v0.2 (BPE + BiGRU-Attention + ASL + 3 nguồn HF)
+│   ├── v0.1.yaml              # Cấu hình v0.1 (WordVocab + TextCNN + BCE)
+│   ├── smoke_v0.2.yaml        # Cấu hình chạy thử E2E offline v0.2 trên CPU
+│   └── smoke.yaml             # Cấu hình chạy thử E2E offline v0.1 trên CPU
 ├── data/fixtures/             # Dữ liệu mẫu tiếng Việt phục vụ CI & smoke test offline
 ├── docs/
 │   └── model_architecture.md  # Phân tích chi tiết kiến trúc model & luồng tensor
+├── eval/
+│   └── rag_gold_v1.jsonl      # Bộ Gold Benchmark 142 chunks kiểm duyệt từ rag.db
 ├── notebooks/
 │   └── colab_train.ipynb      # Launcher mỏng chạy huấn luyện trên Google Colab GPU
 └── src/
@@ -130,7 +129,10 @@ uv run tagger-api
 
 ```powershell
 # Chấm điểm trên bộ Gold Eval chuẩn (142 chunks đã kiểm duyệt từ rag.db, chạy được cả trên Colab)
-uv run tagger-train eval-gold --artifact artifacts/v0.1.0 --gold eval/rag_gold_v1.jsonl
+uv run tagger-train eval-gold --artifact artifacts/v0.2.0 --gold eval/rag_gold_v1.jsonl
+
+# So sánh trực diện nhiều phiên bản model trên cùng bộ Gold Eval
+uv run tagger-train compare-gold --artifacts artifacts/v0.1.0 artifacts/v0.2.0 --gold eval/rag_gold_v1.jsonl
 
 # Đánh giá toàn bộ 5.234 chunks của rag.db kèm điểm Gold Eval
 uv run tagger-train eval-rag `
@@ -155,8 +157,8 @@ uv run tagger-train export-rag-sample `
 
 1. Push code lên GitHub (hoặc tag phiên bản, ví dụ `v0.1.0`).
 2. Mở `notebooks/colab_train.ipynb` trên Google Colab (chọn Runtime **T4 GPU**).
-3. Chạy 5 cell để tải dữ liệu Hugging Face công khai (`undertheseanlp/UTS_VLC` split `2026`), huấn luyện `TextCNNClassifier` và lưu `artifacts/v0.1.0/` vào Google Drive.
-4. Tải thư mục `artifacts/v0.1.0/` về máy local để chạy `tagger-api` hoặc đánh giá bằng `tagger-train eval-rag`.
+3. Chạy 5 cell với `configs/v0.2.yaml` để tải 3 nguồn Hugging Face công khai (`undertheseanlp/UTS_VLC` + `wikimedia/wikipedia` `20231101.vi` + `NamSyntax/vietnamese-news-classification`), huấn luyện `BiGRUAttentionClassifier` với `AsymmetricLoss` và lưu `artifacts/v0.2.0/` vào Google Drive.
+4. Tải thư mục `artifacts/v0.2.0/` về máy local để so sánh bằng `tagger-train compare-gold` hoặc chạy `tagger-api`.
 
 ---
 
@@ -173,8 +175,8 @@ uv run pytest -q
 
 ## 7. Lộ trình Phiên bản (Roadmap)
 
-- **`v0.1.0`** *(hiện tại)*: Baseline E2E hoàn chỉnh, 2 package tách biệt (`tagger-infer` / `tagger-train`), `WordVocab` + `TextCNNClassifier` từ đầu, Colab runner, FastAPI/CLI/SDK, đánh giá trên `rag.db`.
-- **`v0.2.0`**: Subword BPE tokenizer tự train, kiến trúc `BiGRUAttentionClassifier`, hàm mất mát Asymmetric Loss (ASL) và bộ Gold Eval chuẩn từ `rag.db`.
+- **`v0.1.0`** *(hoàn thành)*: Baseline E2E hoàn chỉnh, 2 package tách biệt (`tagger-infer` / `tagger-train`), `WordVocab` + `TextCNNClassifier` từ đầu, Colab runner, FastAPI/CLI/SDK, đánh giá trên `rag.db`.
+- **`v0.2.0`** *(hiện tại)*: `SubwordBPETokenizer` thuần Python tự train, kiến trúc `BiGRUAttentionClassifier` (Packed 2-Layer BiGRU + Multi-Head Attention/Max/Mean Triple Pooling), hàm mất mát `AsymmetricLoss` (ASL), dữ liệu đa nguồn HF công khai và bộ Gold Benchmark `eval/rag_gold_v1.jsonl` + CLI `compare-gold`.
 - **`v0.3.0`**: Mini Transformer Encoder từ đầu, active learning bổ sung dữ liệu khó từ `rag.db`, xuất **ONNX Runtime** tối ưu tốc độ CPU.
 - **`v1.0.0`**: Fine-tune pretrained tiếng Việt (`PhoBERT` / `XLM-R`), đóng gói Docker và tích hợp trực tiếp vào bước ingest của `vietsmart-rag`.
 

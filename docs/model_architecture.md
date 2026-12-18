@@ -1,61 +1,62 @@
-# Kiến trúc Model Chi tiết — `vietsmart-chunk-tagger` (v0.1.0)
+# Kiến trúc Model Chi tiết — `vietsmart-chunk-tagger` (`v0.1.0` & `v0.2.0`)
 
-Tài liệu này mô tả chi tiết luồng biến đổi tensor, cơ chế **Masked Dual Pooling**, hàm mất mát có trọng số và cơ chế tinh chỉnh ngưỡng riêng cho từng nhãn của kiến trúc **`TextCNNClassifier`** (xây dựng hoàn toàn từ đầu bằng PyTorch trong `src/tagger-infer/tagger_infer/models/textcnn.py`).
+Tài liệu này mô tả chi tiết luồng biến đổi tensor, bộ tách từ con BPE, cơ chế **Masked Pooling** và hàm mất mát của hai thế hệ kiến trúc tự xây dựng bằng PyTorch trong `src/tagger-infer/tagger_infer/models/`.
 
 ---
 
-## 1. Sơ đồ luồng Tensor chi tiết (`TextCNNClassifier`)
+## 1. Kiến trúc `v0.2.0`: `BiGRUAttentionClassifier` + `SubwordBPETokenizer` + `AsymmetricLoss`
+
+### 1.1. Sơ đồ luồng Tensor chi tiết (`BiGRUAttentionClassifier`)
 
 ```mermaid
 flowchart TD
-  subgraph S1 ["1. Chuẩn hóa & Mã hóa đầu vào (tagger_infer/text.py & tokenizer.py)"]
-    IN["Chunk đầu vào<br/>title + ' | ' + section_path + '\n' + text"] --> NORM["normalize_text()<br/>• Unicode NFC + lowercase<br/>• Bảng Markdown '|---|' → &lt;table&gt;<br/>• Chữ số → &lt;num&gt;"]
-    NORM --> VOC["WordVocab.encode_batch_padded()<br/>• input_ids: LongTensor [B, L] (L ≤ 256)<br/>• valid_mask = (input_ids != 0): BoolTensor [B, L]"]
+  subgraph S1 ["1. Subword BPE Tokenization (tagger_infer/bpe.py)"]
+    IN["Chunk đầu vào<br/>title + ' | ' + section_path + '\n' + text"] --> NORM["normalize_text()<br/>• Unicode NFC + lowercase<br/>• Bảng Markdown '|---|' (1 hoặc nhiều cột) → &lt;table&gt;<br/>• Chữ số → &lt;num&gt;"]
+    NORM --> BPE["SubwordBPETokenizer.encode_batch_padded()<br/>• Ghim cố định: &lt;pad&gt;=0, &lt;unk&gt;=1, &lt;num&gt;=2, &lt;table&gt;=3<br/>• Tách từ hiếm/thuật ngữ thành subword (OOV ≈ 0%)<br/>• input_ids: [B, L] (L ≤ 320) & lengths: [B]"]
   end
 
-  subgraph S2 ["2. Tầng Nhúng Từ Học Từ Đầu (Embedding Layer)"]
-    VOC --> EMB["nn.Embedding(V, D=128, padding_idx=0)<br/>Tensor: [B, L, 128]"]
-    EMB --> DROP1["Dropout(p=0.15) × valid_mask<br/>Triệt tiêu hoàn toàn vector tại vị trí &lt;pad&gt;"]
-    DROP1 --> TRANS["Transpose(1, 2)<br/>Tensor: [B, 128, L]"]
+  subgraph S2 ["2. Embedding & Packed 2-Layer Bidirectional GRU"]
+    BPE --> EMB["nn.Embedding(V≈12000, D=160, padding_idx=0)<br/>+ Dropout(0.15) × valid_mask → [B, L, 160]"]
+    EMB --> PACK["pack_padded_sequence(lengths, enforce_sorted=False)<br/>Loại bỏ hoàn toàn bước thời gian &lt;pad&gt; khỏi phép đệ quy"]
+    PACK --> GRU["2-Layer Bidirectional GRU<br/>hidden_size=160 mỗi chiều (rnn_dropout=0.20)"]
+    GRU --> UNPACK["pad_packed_sequence() → H<br/>Ngữ cảnh hai chiều: [B, L_max, 320]"]
   end
 
-  subgraph S3 ["3. Tầng Tích Chập Đa Tỷ Lệ (4 nhánh N-gram song song)"]
-    TRANS --> K2["nn.Conv1d(128 → 128, kernel=2) + ReLU<br/>Bắt từ ghép 2 âm tiết (VD: 'đất đai', 'tín dụng')<br/>Tensor: [B, 128, L-1]"]
-    TRANS --> K3["nn.Conv1d(128 → 128, kernel=3) + ReLU<br/>Bắt cụm 3 từ (VD: 'an ninh mạng', 'phạt tiền từ')<br/>Tensor: [B, 128, L-2]"]
-    TRANS --> K4["nn.Conv1d(128 → 128, kernel=4) + ReLU<br/>Bắt cụm 4 từ (VD: 'giải thích từ ngữ', 'hồ sơ đề nghị')<br/>Tensor: [B, 128, L-3]"]
-    TRANS --> K5["nn.Conv1d(128 → 128, kernel=5) + ReLU<br/>Bắt ngữ cảnh 5 từ (VD: 'có hiệu lực kể từ')<br/>Tensor: [B, 128, L-4]"]
+  subgraph S3 ["3. Masked Triple Pooling (Multi-Head Attention ⊕ Max ⊕ Mean)"]
+    UNPACK --> ATTN["Multi-Head Additive Attention (K=4 heads)<br/>scores = V · tanh(W · H) ∈ [B, 4, L_max]<br/>α = softmax(scores.masked_fill(~mask, -1e4))<br/>Linear(4×320 → 320) → [B, 320]"]
+    UNPACK --> MAXP["MaskedMaxPool(H, mask)<br/>Bắt tín hiệu cụm từ quyết định → [B, 320]"]
+    UNPACK --> MEANP["MaskedMeanPool(H, mask)<br/>Bắt mật độ chủ đề toàn đoạn → [B, 320]"]
+    ATTN & MAXP & MEANP --> CAT["Concat 3 nguồn đặc trưng → [B, 960]"]
   end
 
-  subgraph S4 ["4. Masked Dual Pooling (Loại bỏ nhiễu padding)"]
-    K2 --> P2["MaskedMaxPool [B, 128] ⊕ MaskedMeanPool [B, 128]<br/>→ [B, 256]"]
-    K3 --> P3["MaskedMaxPool [B, 128] ⊕ MaskedMeanPool [B, 128]<br/>→ [B, 256]"]
-    K4 --> P4["MaskedMaxPool [B, 128] ⊕ MaskedMeanPool [B, 128]<br/>→ [B, 256]"]
-    K5 --> P5["MaskedMaxPool [B, 128] ⊕ MaskedMeanPool [B, 128]<br/>→ [B, 256]"]
-    P2 & P3 & P4 & P5 --> CONCAT["torch.cat(..., dim=1)<br/>Biểu diễn toàn cục của chunk: [B, 1024]"]
+  subgraph S4 ["4. Bottleneck MLP Multi-Label Head"]
+    CAT --> MLP["LayerNorm(960) → Dropout(0.30) → Linear(960 → 320) → GELU<br/>→ Dropout(0.20) → Linear(320 → 14)<br/>Raw Logits z: [B, 14]"]
   end
 
-  subgraph S5 ["5. Đầu Phân Loại Đa Nhãn (Multi-Label Head)"]
-    CONCAT --> LN["nn.LayerNorm(1024) → nn.Dropout(p=0.30)<br/>Ổn định phân phối đặc trưng trước lớp tuyến tính"]
-    LN --> LIN["nn.Linear(1024 → C=14)<br/>Raw Logits z: [B, 14]"]
-  end
-
-  subgraph S6 ["6. Nhánh Huấn Luyện vs Nhánh Suy Luận"]
-    LIN -->|"Training (tagger-train)"| BCE["BCEWithLogitsLoss(z, y, pos_weight)<br/>• pos_weight_c = clip(N_neg / N_pos, 1, 12)<br/>• AdamW + CosineAnnealingLR + GradClip(1.0)"]
-    LIN -->|"Inference (tagger-infer)"| INF["p = torch.sigmoid(z) ∈ (0, 1)^14<br/>Kích hoạt nhãn c khi p_c ≥ τ_c<br/>(τ_c đọc từ thresholds.json)"]
+  subgraph S5 ["5. Asymmetric Loss (Train) vs Calibrated Thresholds (Inference)"]
+    MLP -->|"Training (v0.2)"| ASL["AsymmetricLoss (γ_pos=1, γ_neg=2, clip=0.05)<br/>• Tắt hoàn toàn mẫu âm dễ (p &lt; 0.05)<br/>• Giữ phân phối xác suất sắc nét cho bộ 14 nhãn"]
+    MLP -->|"Inference (tagger-infer)"| SIG["p_c = σ(z_c) ≥ τ_c (thresholds.json)"]
   end
 ```
 
+### 1.2. Công thức Asymmetric Loss (`ASL`)
+
+Với xác suất $p = \sigma(z)$ và xác suất dịch ngưỡng cho mẫu âm $p_m = \max(p - m, 0)$ ($m = 0.05$, $\gamma_+ = 1$, $\gamma_- = 2$):
+
+$$\mathcal{L}_{\text{ASL}}(p, y) = -y (1 - p)^{\gamma_+} \log(p) - (1 - y) \, p_m^{\gamma_-} \log(1 - p_m)$$
+
 ---
 
-## 2. Giải thích các thiết kế cốt lõi trong v0.1.0
+## 2. Kiến trúc `v0.1.0` (Baseline Tương thích Ngược): `TextCNNClassifier` + `WordVocab`
 
-1. **Vì sao kết hợp `MaxPool` và `MeanPool` có mặt nạ (`Masked Dual Pooling`)?**
-   - **`MaskedMaxPool`** phát hiện sự xuất hiện của các cụm từ khóa quyết định (ví dụ `"phạt tiền từ"` → `che_tai_xu_phat`, `"giải thích từ ngữ"` → `dinh_nghia_giai_thich`) dù cụm đó chỉ xuất hiện 1 lần trong chunk dài 1.200 ký tự.
-   - **`MaskedMeanPool`** nắm bắt mật độ chủ đề xuyên suốt cả đoạn (ví dụ chủ đề `y_te_suc_khoe` hoặc `tai_chinh_ngan_hang`), đồng thời chia đúng cho số vị trí thực tế (không bị làm loãng bởi các token `<pad>` ở cuối câu ngắn).
-
-2. **Vì sao dùng `BCEWithLogitsLoss` kèm `pos_weight` và ngưỡng riêng `τ_c`?**
-   - Một chunk trong `vietsmart-rag` thường đồng thời mang **1–2 nhãn `domain`** (ví dụ `phap_luat_hanh_chinh` + `cong_nghe_an_ninh_mang`) và **1 nhãn `function`** (ví dụ `quy_dinh_nghia_vu`). Vì các nhãn không loại trừ lẫn nhau, Softmax không phù hợp; 14 đầu ra Sigmoid độc lập là mô hình hóa chuẩn xác.
-   - Tần suất các nhãn hiếm (như `bang_bieu_so_lieu`, `hieu_luc_thi_hanh`) thấp hơn nhiều so với `phap_luat_hanh_chinh`. Kết hợp `pos_weight` khi train và bước **`tune_thresholds`** dò ngưỡng tối ưu F1 riêng cho từng nhãn trên tập `val` giúp cân bằng Precision–Recall vượt trội so với ngưỡng cứng `0.5`.
+```mermaid
+flowchart TD
+  IN["Chunk Input"] --> VOC["normalize_text() + WordVocab.encode()<br/>input_ids [B, L] & valid_mask [B, L]"]
+  VOC --> EMB["nn.Embedding(V, 128, padding_idx=0) + Dropout(0.15)<br/>Transpose → [B, 128, L]"]
+  EMB --> C["4 nhánh song song Conv1d(128→128, k ∈ {2,3,4,5}) + ReLU"]
+  C --> P["MaskedMaxPool [B,128] ⊕ MaskedMeanPool [B,128] mỗi nhánh<br/>Concat → [B, 1024]"]
+  P --> HEAD["LayerNorm(1024) → Dropout(0.30) → Linear(1024 → 14)"]
+```
 
 ---
 
@@ -63,7 +64,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-  V01["v0.1.0 (Hiện tại)<br/>WordVocab + TextCNN<br/>BCE + Threshold Tuning"] --> V02["v0.2.0<br/>Subword BPE + BiGRU-Attention<br/>Asymmetric Loss + Gold rag.db"]
+  V01["v0.1.0 (Hoàn thành)<br/>WordVocab + TextCNN<br/>BCE + Threshold Tuning"] --> V02["v0.2.0 (Hiện tại)<br/>Subword BPE + BiGRU-Attention<br/>Asymmetric Loss + Multi-Source HF"]
   V02 --> V03["v0.3.0<br/>Mini Transformer từ đầu<br/>Active Learning + ONNX Runtime"]
   V03 --> V10["v1.0.0<br/>Fine-tune PhoBERT / XLM-R<br/>Docker + Tích hợp vietsmart-rag"]
 ```

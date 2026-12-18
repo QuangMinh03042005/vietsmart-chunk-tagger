@@ -3,7 +3,7 @@
 import re
 import unicodedata
 
-_TABLE_SEP_RE = re.compile(r"\|\s*-{2,}\s*\|")
+_TABLE_SEP_RE = re.compile(r"\|(?:\s*:?-{2,}:?\s*\|)+")
 _NUMBER_RE = re.compile(r"\b\d+(?:[.,/\-]\d+)*\b")
 _TOKEN_RE = re.compile(r"<num>|<table>|[\wÀ-ỹ]+", flags=re.UNICODE)
 _WHITESPACE_RE = re.compile(r"\s+")

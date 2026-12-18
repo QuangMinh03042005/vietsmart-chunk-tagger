@@ -1,4 +1,4 @@
-"""Vòng lặp huấn luyện PyTorch chuẩn, tối ưu ngưỡng và xuất Versioned Artifact Bundle."""
+"""Vòng lặp huấn luyện PyTorch chuẩn (BCE/ASL, Warmup+Cosine) và xuất Artifact Bundle."""
 
 import copy
 import json
@@ -13,17 +13,19 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 from torch import Tensor, nn
+from torch.optim.lr_scheduler import CosineAnnealingLR, LinearLR, LRScheduler, SequentialLR
 from torch.utils.data import DataLoader
 
 from tagger_infer.artifact import resolve_device, save_artifact
 from tagger_infer.models.registry import build_model
 from tagger_infer.schemas import ArtifactMetadata, Taxonomy
 from tagger_infer.text import format_chunk_input
-from tagger_infer.tokenizer import WordVocab
+from tagger_infer.tokenizer import build_tokenizer
 from tagger_train.config import PipelineConfig
 from tagger_train.data.records import LabeledChunk, read_jsonl
 from tagger_train.data.split import prepare_dataset
 from tagger_train.dataset import BatchTensors, ChunkMultiLabelDataset, build_collate_fn
+from tagger_train.losses import AsymmetricLoss
 from tagger_train.metrics import EvalMetrics, evaluate_predictions, tune_thresholds
 
 logger = logging.getLogger(__name__)
@@ -73,6 +75,39 @@ def compute_pos_weight(
     return torch.tensor(weights, dtype=torch.float32)
 
 
+def _build_criterion(
+    config: PipelineConfig,
+    train_recs: list[LabeledChunk],
+    taxonomy: Taxonomy,
+    device: torch.device,
+) -> nn.Module:
+    if config.train.loss == "asl":
+        return AsymmetricLoss(
+            gamma_neg=config.train.asl_gamma_neg,
+            gamma_pos=config.train.asl_gamma_pos,
+            clip=config.train.asl_clip,
+        )
+    pos_weight = compute_pos_weight(
+        train_recs,
+        taxonomy,
+        max_pos_weight=config.train.max_pos_weight,
+    ).to(device)
+    return nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+
+
+def _build_scheduler(
+    optimizer: torch.optim.Optimizer,
+    *,
+    epochs: int,
+    warmup_epochs: int,
+) -> LRScheduler:
+    if 0 < warmup_epochs < epochs:
+        warmup = LinearLR(optimizer, start_factor=0.25, total_iters=warmup_epochs)
+        cosine = CosineAnnealingLR(optimizer, T_max=max(1, epochs - warmup_epochs))
+        return SequentialLR(optimizer, schedulers=[warmup, cosine], milestones=[warmup_epochs])
+    return CosineAnnealingLR(optimizer, T_max=max(1, epochs))
+
+
 def _predict_loader(
     model: nn.Module,
     loader: DataLoader[BatchTensors],
@@ -107,7 +142,8 @@ def _ensure_splits_exist(config: PipelineConfig) -> tuple[list[LabeledChunk], ..
     test_path = config.processed_dir / "test.jsonl"
     if not (train_path.is_file() and val_path.is_file() and test_path.is_file()):
         logger.info(
-            "Chưa có dữ liệu đã xử lý tại %s, tự động chạy prepare_dataset...", config.processed_dir
+            "Chưa có dữ liệu đã xử lý tại %s, tự động chạy prepare_dataset...",
+            config.processed_dir,
         )
         prepare_dataset(config)
     return read_jsonl(train_path), read_jsonl(val_path), read_jsonl(test_path)
@@ -130,10 +166,9 @@ def run_training(
     train_texts = [
         format_chunk_input(r.text, title=r.title, section_path=r.section_path) for r in train_recs
     ]
-    vocab = WordVocab.build(train_texts, config.tokenizer)
+    vocab = build_tokenizer(train_texts, config.tokenizer)
 
-    min_seq = max(config.model.kernel_sizes)
-    collate_fn = build_collate_fn(vocab, min_len=min_seq)
+    collate_fn = build_collate_fn(vocab, min_len=config.model.min_seq_len())
     train_loader: DataLoader[BatchTensors] = DataLoader(
         ChunkMultiLabelDataset(train_recs, taxonomy),  # type: ignore[arg-type]
         batch_size=config.train.batch_size,
@@ -161,21 +196,17 @@ def run_training(
         num_labels=taxonomy.num_labels,
     )
     model = build_model(model_cfg_dict).to(device)
+    criterion = _build_criterion(config, train_recs, taxonomy, device)
 
-    pos_weight = compute_pos_weight(
-        train_recs,
-        taxonomy,
-        max_pos_weight=config.train.max_pos_weight,
-    ).to(device)
-    criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
     optimizer = torch.optim.AdamW(
         model.parameters(),
         lr=config.train.lr,
         weight_decay=config.train.weight_decay,
     )
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+    scheduler = _build_scheduler(
         optimizer,
-        T_max=max(1, config.train.epochs),
+        epochs=config.train.epochs,
+        warmup_epochs=config.train.warmup_epochs,
     )
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
@@ -209,10 +240,12 @@ def run_training(
         scheduler.step()
         train_loss = running_loss / max(1, seen)
         val_loss, val_true, val_prob = _predict_loader(model, val_loader, criterion, device)
+        # Dùng mAP + F1 sau tune nhanh trên val để chọn epoch tốt nhất công bằng cho cả BCE & ASL
+        epoch_th = tune_thresholds(val_true, val_prob, taxonomy.label_ids)
         val_metrics: EvalMetrics = evaluate_predictions(
             val_true,
             val_prob,
-            default_thresholds,
+            epoch_th if config.train.loss == "asl" else default_thresholds,
             taxonomy.label_ids,
         )
         history.append(
@@ -272,6 +305,8 @@ def run_training(
             "val_chunks": len(val_recs),
             "test_chunks": len(test_recs),
             "vocab_size": vocab.size,
+            "tokenizer_kind": vocab.kind,
+            "loss": config.train.loss,
         },
         val_metrics=calibrated_val.summary_dict(),
         test_metrics=test_metrics.summary_dict(),
@@ -289,7 +324,10 @@ def run_training(
     report: dict[str, Any] = {
         "artifact_dir": str(output_dir),
         "device": str(device),
+        "arch": config.model.arch,
+        "tokenizer_kind": vocab.kind,
         "vocab_size": vocab.size,
+        "loss": config.train.loss,
         "val_metrics": calibrated_val.summary_dict(),
         "test_metrics": test_metrics.summary_dict(),
         "test_per_label_f1": test_metrics.per_label_f1,

@@ -9,6 +9,7 @@ from pathlib import Path
 from tagger_train.config import PipelineConfig
 from tagger_train.data.split import prepare_dataset
 from tagger_train.rag_eval import (
+    compare_artifacts_on_gold,
     evaluate_on_gold_jsonl,
     evaluate_on_rag_db,
     export_rag_sample_for_labeling,
@@ -79,6 +80,31 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_gold.add_argument("--batch-size", type=int, default=64, help="Batch size khi suy luận")
     p_gold.add_argument("--device", default="auto", help="Thiết bị: auto | cpu | cuda")
+
+    p_cmp = sub.add_parser(
+        "compare-gold",
+        help="So sánh trực diện nhiều phiên bản artifact trên cùng bộ Gold Eval",
+    )
+    p_cmp.add_argument(
+        "--artifacts",
+        type=Path,
+        nargs="+",
+        required=True,
+        help="Danh sách các thư mục artifact (VD: artifacts/v0.1.0 artifacts/v0.2.0)",
+    )
+    p_cmp.add_argument(
+        "--gold",
+        type=Path,
+        default=Path("eval/rag_gold_v1.jsonl"),
+        help="Đường dẫn file Gold JSONL",
+    )
+    p_cmp.add_argument(
+        "--output-report",
+        type=Path,
+        default=None,
+        help="File JSON lưu bảng so sánh (tuỳ chọn)",
+    )
+    p_cmp.add_argument("--device", default="auto", help="Thiết bị: auto | cpu | cuda")
 
     p_sample = sub.add_parser(
         "export-rag-sample",
@@ -160,6 +186,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             device=args.device,
         )
         print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "compare-gold":
+        cmp_report = compare_artifacts_on_gold(
+            list(args.artifacts),
+            args.gold,
+            output_report=args.output_report,
+            device=args.device,
+        )
+        print(json.dumps(cmp_report, ensure_ascii=False, indent=2))
         return 0
 
     if args.command == "export-rag-sample":

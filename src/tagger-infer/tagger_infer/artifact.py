@@ -10,7 +10,7 @@ from torch import nn
 
 from tagger_infer.models.registry import build_model
 from tagger_infer.schemas import ArtifactMetadata, Taxonomy
-from tagger_infer.tokenizer import WordVocab
+from tagger_infer.tokenizer import TextTokenizer, load_tokenizer
 
 WEIGHTS_FILE = "model.pt"
 MODEL_CONFIG_FILE = "model_config.json"
@@ -34,7 +34,7 @@ class LoadedArtifact:
     """Trọn bộ tài nguyên đã nạp vào bộ nhớ để phục vụ suy luận."""
 
     model: nn.Module
-    vocab: WordVocab
+    vocab: TextTokenizer
     taxonomy: Taxonomy
     thresholds: tuple[float, ...]
     metadata: ArtifactMetadata
@@ -61,7 +61,7 @@ def save_artifact(
     *,
     model: nn.Module,
     model_config: dict[str, Any],
-    vocab: WordVocab,
+    vocab: TextTokenizer,
     taxonomy: Taxonomy,
     thresholds: dict[str, float],
     metadata: ArtifactMetadata,
@@ -101,7 +101,7 @@ def load_artifact(artifact_dir: Path, device: str = "auto") -> LoadedArtifact:
     taxonomy = Taxonomy.from_dict(
         json.loads((artifact_dir / TAXONOMY_FILE).read_text(encoding="utf-8"))
     )
-    vocab = WordVocab.load(artifact_dir / VOCAB_FILE)
+    vocab = load_tokenizer(artifact_dir / VOCAB_FILE)
     raw_thresholds: dict[str, Any] = json.loads(
         (artifact_dir / THRESHOLDS_FILE).read_text(encoding="utf-8")
     )

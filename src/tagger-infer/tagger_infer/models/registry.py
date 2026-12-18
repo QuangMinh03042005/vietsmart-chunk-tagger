@@ -5,6 +5,7 @@ from typing import Any
 
 from torch import nn
 
+from tagger_infer.models.bigru_attn import BiGRUAttentionClassifier, BiGRUAttentionConfig
 from tagger_infer.models.textcnn import TextCNNClassifier, TextCNNConfig
 
 
@@ -12,8 +13,13 @@ def _build_textcnn(raw_config: dict[str, Any]) -> nn.Module:
     return TextCNNClassifier(TextCNNConfig.from_dict(raw_config))
 
 
+def _build_bigru_attn(raw_config: dict[str, Any]) -> nn.Module:
+    return BiGRUAttentionClassifier(BiGRUAttentionConfig.from_dict(raw_config))
+
+
 MODEL_REGISTRY: dict[str, Callable[[dict[str, Any]], nn.Module]] = {
     "textcnn": _build_textcnn,
+    "bigru_attn": _build_bigru_attn,
 }
 
 

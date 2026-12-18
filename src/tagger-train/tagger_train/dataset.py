@@ -9,7 +9,7 @@ from torch.utils.data import Dataset
 
 from tagger_infer.schemas import Taxonomy
 from tagger_infer.text import format_chunk_input
-from tagger_infer.tokenizer import WordVocab
+from tagger_infer.tokenizer import TextTokenizer
 from tagger_train.data.records import LabeledChunk
 
 
@@ -41,7 +41,7 @@ class ChunkMultiLabelDataset(Dataset[tuple[str, list[float]]]):
 
 
 def build_collate_fn(
-    vocab: WordVocab,
+    vocab: TextTokenizer,
     *,
     min_len: int = 5,
 ) -> Callable[[list[tuple[str, list[float]]]], BatchTensors]:

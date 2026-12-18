@@ -30,14 +30,21 @@ _CATEGORY_ALIASES: dict[str, str] = {
     "thị trường": "kinh_te_doanh_nghiep",
     "văn hóa": "xa_hoi_tong_hop",
     "đời sống": "xa_hoi_tong_hop",
+    "thế giới": "xa_hoi_tong_hop",
     "du lịch": "xa_hoi_tong_hop",
     "thể thao": "xa_hoi_tong_hop",
     "giải trí": "xa_hoi_tong_hop",
     "xã hội": "xa_hoi_tong_hop",
 }
 
-_MARKDOWN_TABLE_RE = re.compile(r"\|.*\|.*\n\s*\|?\s*[-:]{2,}")
-_NUMERIC_DENSE_RE = re.compile(r"(?:\d+[.,]?\d*\s*(?:%|đồng|vnđ|triệu|tỷ|m2|ngày)){3,}")
+_MARKDOWN_TABLE_RE = re.compile(r"\|(?:\s*:?-{2,}:?\s*\|)+")
+_NUMERIC_DENSE_RE = re.compile(r"(?:\d+[.,]?\d*\s*(?:%|đồng|vnđ|triệu|tỷ|m2|km2|usd)){3,}")
+_ENCYCLOPEDIC_DEF_RE = re.compile(
+    r"^[^\n]{2,140}\s+là\s+(?:một\s+)?(?:lĩnh vực|hệ thống|phương pháp|chế phẩm|ngôn ngữ|tổ chức|"
+    r"khái niệm|thuật ngữ|quá trình|hình thức|nhóm|bệnh|công nghệ|cơ chế|mô hình|phần mềm|"
+    r"thiết bị)",
+    flags=re.IGNORECASE,
+)
 
 
 def _clean_lower(value: str) -> str:
@@ -51,6 +58,12 @@ class LabelMapper:
         self._taxonomy = taxonomy
         self._valid_ids = set(taxonomy.label_ids)
         self._order = {lid: idx for idx, lid in enumerate(taxonomy.label_ids)}
+        self._tech_keywords: tuple[str, ...] = tuple(
+            _clean_lower(kw)
+            for spec in taxonomy.labels
+            if spec.id == "cong_nghe_an_ninh_mang"
+            for kw in spec.keywords
+        )
 
     def map_chunk(
         self,
@@ -60,15 +73,23 @@ class LabelMapper:
         section_path: str = "",
         raw_category: str = "",
         default_domain: str | None = None,
+        is_lead_encyclopedic: bool = False,
     ) -> tuple[str, ...]:
         matched: set[str] = set()
         cat_norm = _clean_lower(raw_category)
+        full_text = _clean_lower(f"{title} | {section_path}\n{text}")
+        title_lower = _clean_lower(title)
+
         for alias, label_id in _CATEGORY_ALIASES.items():
             if alias and alias in cat_norm and label_id in self._valid_ids:
                 matched.add(label_id)
 
-        full_text = _clean_lower(f"{title} | {section_path}\n{text}")
-        title_lower = _clean_lower(title)
+        # Chuyên mục "Khoa học" trên báo chí: phân nhánh Công nghệ/AI vs Khoa học tự nhiên xã hội
+        if cat_norm == "khoa học":
+            if any(kw in full_text for kw in self._tech_keywords):
+                matched.add("cong_nghe_an_ninh_mang")
+            elif "xa_hoi_tong_hop" in self._valid_ids:
+                matched.add("xa_hoi_tong_hop")
 
         for spec in self._taxonomy.labels:
             hits = sum(1 for kw in spec.keywords if _clean_lower(kw) in full_text)
@@ -83,6 +104,13 @@ class LabelMapper:
             _MARKDOWN_TABLE_RE.search(text) or _NUMERIC_DENSE_RE.search(full_text)
         ):
             matched.add("bang_bieu_so_lieu")
+
+        if (
+            is_lead_encyclopedic
+            and "dinh_nghia_giai_thich" in self._valid_ids
+            and _ENCYCLOPEDIC_DEF_RE.search(text.strip())
+        ):
+            matched.add("dinh_nghia_giai_thich")
 
         has_domain = any(
             spec.id in matched for spec in self._taxonomy.labels if spec.group == "domain"

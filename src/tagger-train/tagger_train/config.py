@@ -1,4 +1,4 @@
-"""Đọc và kiểm tra cấu hình pipeline huấn luyện từ file YAML."""
+"""Đọc và kiểm tra cấu hình pipeline huấn luyện từ file YAML (hỗ trợ cả v0.1 và v0.2)."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,17 +11,20 @@ from tagger_infer.tokenizer import TokenizerConfig
 
 @dataclass(frozen=True, slots=True)
 class SourceSpec:
-    """Cấu hình 1 nguồn dữ liệu (local_jsonl hoặc huggingface)."""
+    """Cấu hình 1 nguồn dữ liệu (local_jsonl hoặc huggingface kèm subset & cân bằng nhãn)."""
 
     kind: str
     path: str = ""
     name: str = ""
+    subset: str | None = None
     split: str = "train"
     max_docs: int = 2000
     max_chunks_per_doc: int = 25
+    max_per_category: int | None = None
+    is_encyclopedic: bool = False
     text_fields: tuple[str, ...] = ("content", "text")
     title_fields: tuple[str, ...] = ("title",)
-    category_fields: tuple[str, ...] = ("category", "topic", "type")
+    category_fields: tuple[str, ...] = ("category", "topic", "type", "label")
     default_domain: str | None = None
 
     @classmethod
@@ -30,13 +33,18 @@ class SourceSpec:
         if kind not in {"local_jsonl", "huggingface"}:
             raise ValueError(f"Nguồn dữ liệu không hỗ trợ: {kind}")
         default_dom = raw.get("default_domain")
+        subset_raw = raw.get("subset")
+        max_cat_raw = raw.get("max_per_category")
         return cls(
             kind=kind,
             path=str(raw.get("path", "")),
             name=str(raw.get("name", "")),
+            subset=str(subset_raw) if subset_raw else None,
             split=str(raw.get("split", "train")),
             max_docs=int(raw.get("max_docs", 2000)),
             max_chunks_per_doc=int(raw.get("max_chunks_per_doc", 25)),
+            max_per_category=int(max_cat_raw) if max_cat_raw is not None else None,
+            is_encyclopedic=bool(raw.get("is_encyclopedic", False)),
             text_fields=tuple(str(x) for x in raw.get("text_fields", ["content", "text"])),
             title_fields=tuple(str(x) for x in raw.get("title_fields", ["title"])),
             category_fields=tuple(str(x) for x in raw.get("category_fields", ["category"])),
@@ -52,6 +60,7 @@ class DataSectionConfig:
     val_ratio: float
     seed: int
     sources: tuple[SourceSpec, ...]
+    table_aug_ratio: float = 0.0
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "DataSectionConfig":
@@ -69,6 +78,7 @@ class DataSectionConfig:
             val_ratio=val_ratio,
             seed=int(raw.get("seed", 42)),
             sources=sources,
+            table_aug_ratio=float(raw.get("table_aug_ratio", 0.0)),
         )
 
 
@@ -78,10 +88,33 @@ class ModelSectionConfig:
     embed_dim: int = 128
     num_filters: int = 128
     kernel_sizes: tuple[int, ...] = (2, 3, 4, 5)
+    hidden_dim: int = 160
+    num_layers: int = 2
+    num_heads: int = 4
     embed_dropout: float = 0.15
+    rnn_dropout: float = 0.20
     fc_dropout: float = 0.30
 
+    def min_seq_len(self) -> int:
+        if self.arch == "textcnn":
+            return max(self.kernel_sizes)
+        return 2
+
     def to_model_dict(self, *, vocab_size: int, num_labels: int) -> dict[str, Any]:
+        if self.arch == "bigru_attn":
+            return {
+                "arch": "bigru_attn",
+                "vocab_size": vocab_size,
+                "num_labels": num_labels,
+                "embed_dim": self.embed_dim,
+                "hidden_dim": self.hidden_dim,
+                "num_layers": self.num_layers,
+                "num_heads": self.num_heads,
+                "embed_dropout": self.embed_dropout,
+                "rnn_dropout": self.rnn_dropout,
+                "fc_dropout": self.fc_dropout,
+                "pad_id": 0,
+            }
         return {
             "arch": self.arch,
             "vocab_size": vocab_size,
@@ -97,18 +130,27 @@ class ModelSectionConfig:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "ModelSectionConfig":
         return cls(
-            arch=str(raw.get("arch", "textcnn")),
+            arch=str(raw.get("arch", "textcnn")).lower(),
             embed_dim=int(raw.get("embed_dim", 128)),
             num_filters=int(raw.get("num_filters", 128)),
             kernel_sizes=tuple(int(k) for k in raw.get("kernel_sizes", [2, 3, 4, 5])),
+            hidden_dim=int(raw.get("hidden_dim", 160)),
+            num_layers=int(raw.get("num_layers", 2)),
+            num_heads=int(raw.get("num_heads", 4)),
             embed_dropout=float(raw.get("embed_dropout", 0.15)),
+            rnn_dropout=float(raw.get("rnn_dropout", 0.20)),
             fc_dropout=float(raw.get("fc_dropout", 0.30)),
         )
 
 
 @dataclass(frozen=True, slots=True)
 class TrainSectionConfig:
+    loss: str = "bce"
+    asl_gamma_neg: float = 2.0
+    asl_gamma_pos: float = 1.0
+    asl_clip: float = 0.05
     epochs: int = 15
+    warmup_epochs: int = 1
     batch_size: int = 64
     lr: float = 0.002
     weight_decay: float = 0.01
@@ -120,8 +162,16 @@ class TrainSectionConfig:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "TrainSectionConfig":
+        loss = str(raw.get("loss", "bce")).lower()
+        if loss not in {"bce", "asl"}:
+            raise ValueError(f"Hàm loss không hỗ trợ: {loss} (chỉ hỗ trợ bce | asl)")
         return cls(
+            loss=loss,
+            asl_gamma_neg=float(raw.get("asl_gamma_neg", 4.0)),
+            asl_gamma_pos=float(raw.get("asl_gamma_pos", 0.0)),
+            asl_clip=float(raw.get("asl_clip", 0.05)),
             epochs=int(raw.get("epochs", 15)),
+            warmup_epochs=int(raw.get("warmup_epochs", 1)),
             batch_size=int(raw.get("batch_size", 64)),
             lr=float(raw.get("lr", 0.002)),
             weight_decay=float(raw.get("weight_decay", 0.01)),
@@ -151,7 +201,7 @@ class PipelineConfig:
         if not isinstance(raw, dict):
             raise ValueError(f"File cấu hình YAML không hợp lệ: {path}")
         return cls(
-            version=str(raw.get("version", "0.1.0")),
+            version=str(raw.get("version", "0.2.0")),
             taxonomy_path=Path(str(raw["taxonomy_path"])),
             processed_dir=Path(str(raw["processed_dir"])),
             data=DataSectionConfig.from_dict(raw["data"]),

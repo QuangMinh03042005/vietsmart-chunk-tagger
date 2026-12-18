@@ -265,3 +265,42 @@ def evaluate_on_gold_jsonl(
             encoding="utf-8",
         )
     return report
+
+
+def compare_artifacts_on_gold(
+    artifact_dirs: list[Path],
+    gold_jsonl: Path,
+    *,
+    output_report: Path | None = None,
+    device: str = "auto",
+) -> dict[str, Any]:
+    """Đánh giá và đặt cạnh nhau nhiều phiên bản artifact trên cùng bộ Gold Benchmark."""
+    if not artifact_dirs:
+        raise ValueError("Cần truyền ít nhất 1 thư mục artifact để so sánh.")
+
+    runs = [evaluate_on_gold_jsonl(art_dir, gold_jsonl, device=device) for art_dir in artifact_dirs]
+    labels = list(runs[0]["per_label_f1"].keys())
+    comparison: dict[str, Any] = {
+        "gold_path": str(gold_jsonl),
+        "total_gold_chunks": runs[0]["total_gold_chunks"],
+        "models": [
+            {
+                "artifact_dir": str(art_dir),
+                "model_version": run["model_version"],
+                "overall_metrics": run["overall_metrics"],
+                "by_document_kind": run["by_document_kind"],
+            }
+            for art_dir, run in zip(artifact_dirs, runs, strict=True)
+        ],
+        "per_label_f1": {
+            lid: {run["model_version"]: run["per_label_f1"].get(lid, 0.0) for run in runs}
+            for lid in labels
+        },
+    }
+    if output_report is not None:
+        output_report.parent.mkdir(parents=True, exist_ok=True)
+        output_report.write_text(
+            json.dumps(comparison, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    return comparison

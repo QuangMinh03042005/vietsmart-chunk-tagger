@@ -1438,7 +1438,7 @@ wheels = [
 
 [[package]]
 name = "tagger-infer"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "src/tagger-infer" }
 dependencies = [
     { name = "fastapi" },
@@ -1459,7 +1459,7 @@ requires-dist = [
 
 [[package]]
 name = "tagger-train"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "src/tagger-train" }
 dependencies = [
     { name = "datasets" },
@@ -1671,7 +1671,7 @@ wheels = [
 
 [[package]]
 name = "vietsmart-chunk-tagger"
-version = "0.1.0"
+version = "0.2.0"
 source = { virtual = "." }
 dependencies = [
     { name = "tagger-infer" },

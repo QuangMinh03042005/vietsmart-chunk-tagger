@@ -1,0 +1,74 @@
+version: "0.2.0"
+taxonomy_path: "configs/taxonomy.yaml"
+processed_dir: "data/processed/v0.2"
+
+data:
+  max_chunk_chars: 1200
+  min_chunk_chars: 50
+  train_ratio: 0.8
+  val_ratio: 0.1
+  seed: 42
+  table_aug_ratio: 0.08
+  sources:
+    - kind: "huggingface"
+      name: "undertheseanlp/UTS_VLC"
+      split: "2026"
+      max_docs: 450
+      max_chunks_per_doc: 32
+      text_fields: ["content", "text", "body"]
+      title_fields: ["title", "doc_title", "name"]
+      category_fields: ["type", "category", "domain"]
+      default_domain: "phap_luat_hanh_chinh"
+    - kind: "huggingface"
+      name: "wikimedia/wikipedia"
+      subset: "20231101.vi"
+      split: "train"
+      max_docs: 2200
+      max_chunks_per_doc: 3
+      text_fields: ["text", "content"]
+      title_fields: ["title"]
+      category_fields: ["category"]
+      default_domain: null
+      is_encyclopedic: true
+    - kind: "huggingface"
+      name: "NamSyntax/vietnamese-news-classification"
+      split: "train"
+      max_docs: 4400
+      max_chunks_per_doc: 2
+      max_per_category: 450
+      text_fields: ["text", "description", "content"]
+      title_fields: ["title"]
+      category_fields: ["label", "category", "topic"]
+      default_domain: null
+
+tokenizer:
+  kind: "bpe"
+  max_vocab_size: 12000
+  min_freq: 2
+  max_seq_len: 320
+
+model:
+  arch: "bigru_attn"
+  embed_dim: 160
+  hidden_dim: 160
+  num_layers: 2
+  num_heads: 4
+  embed_dropout: 0.15
+  rnn_dropout: 0.20
+  fc_dropout: 0.30
+
+train:
+  loss: "asl"
+  asl_gamma_neg: 2.0
+  asl_gamma_pos: 1.0
+  asl_clip: 0.05
+  epochs: 15
+  warmup_epochs: 2
+  batch_size: 64
+  lr: 0.0015
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  max_pos_weight: 12.0
+  early_stopping_patience: 4
+  num_workers: 2
+  seed: 42

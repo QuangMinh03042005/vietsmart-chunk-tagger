@@ -1,4 +1,4 @@
-version: "0.1.0"
+version: "0.2.0"
 description: "Bộ nhãn đa nhãn cho chunk văn bản tiếng Việt của hệ thống vietsmart-rag"
 
 labels:
@@ -37,6 +37,9 @@ labels:
       - "gói thầu"
       - "chứng khoán"
       - "phát hành tiền"
+      - "bảo hiểm"
+      - "trái phiếu"
+      - "ngoại hối"
 
   - id: dat_dai_xay_dung
     group: domain
@@ -53,6 +56,8 @@ labels:
       - "xây dựng"
       - "quy hoạch"
       - "cấp giấy chứng nhận"
+      - "kiến trúc"
+      - "phát triển đô thị"
 
   - id: y_te_suc_khoe
     group: domain
@@ -63,12 +68,21 @@ labels:
       - "chữa bệnh"
       - "bệnh viện"
       - "y tế"
+      - "y học"
       - "bác sĩ"
       - "dược"
       - "thuốc"
       - "bệnh nhân"
       - "sức khỏe"
       - "vắc xin"
+      - "vắc-xin"
+      - "miễn dịch"
+      - "triệu chứng"
+      - "chẩn đoán"
+      - "điều trị"
+      - "huyết áp"
+      - "tiểu đường"
+      - "đái tháo đường"
       - "dịch bệnh"
 
   - id: giao_duc_dao_tao
@@ -103,6 +117,22 @@ labels:
       - "trí tuệ nhân tạo"
       - "viễn thông"
       - "mạng máy tính"
+      - "thuật toán"
+      - "lập trình"
+      - "mã nguồn"
+      - "cơ sở dữ liệu"
+      - "dữ liệu lớn"
+      - "học máy"
+      - "học sâu"
+      - "mạng nơ-ron"
+      - "mạng thần kinh"
+      - "điện toán đám mây"
+      - "blockchain"
+      - "chuỗi khối"
+      - "mật mã"
+      - "tần số vô tuyến"
+      - "băng tần"
+      - "sinh trắc học"
 
   - id: kinh_te_doanh_nghiep
     group: domain
@@ -120,6 +150,12 @@ labels:
       - "nhập khẩu"
       - "cổ phần"
       - "hợp đồng thương mại"
+      - "kinh tế"
+      - "lạm phát"
+      - "gdp"
+      - "hải quan"
+      - "phá sản"
+      - "dầu khí"
 
   - id: xa_hoi_tong_hop
     group: domain
@@ -132,6 +168,12 @@ labels:
       - "du lịch"
       - "xã hội"
       - "môi trường"
+      - "khí hậu"
+      - "năng lượng tái tạo"
+      - "năng lượng mặt trời"
+      - "nông nghiệp"
+      - "tôn giáo"
+      - "tín ngưỡng"
       - "dân số"
       - "địa lý"
       - "nghệ thuật"
@@ -184,17 +226,22 @@ labels:
   - id: che_tai_xu_phat
     group: function
     name_vi: "Chế tài, Thanh tra & Xử lý vi phạm"
-    description: "Xử phạt vi phạm hành chính, mức phạt tiền, kỷ luật, bồi thường thiệt hại, khiếu nại"
+    description: "Xử phạt vi phạm hành chính, mức phạt tiền, kỷ luật, thu hồi giấy phép, kiểm tra vi phạm"
     keywords:
       - "xử lý vi phạm"
       - "xử phạt vi phạm"
       - "phạt tiền từ"
+      - "bị xử phạt"
       - "thu hồi giấy phép"
+      - "thu hồi chứng chỉ"
+      - "đình chỉ hoạt động"
+      - "đình chỉ tuyển sinh"
       - "truy cứu trách nhiệm hình sự"
-      - "kỷ luật"
-      - "khiếu nại"
-      - "tố cáo"
-      - "thanh tra"
+      - "xử lý kỷ luật"
+      - "thanh tra, xử lý"
+      - "kết luận thanh tra"
+      - "kiểm tra sau thông quan"
+      - "tạm dừng làm thủ tục"
 
   - id: hieu_luc_thi_hanh
     group: function

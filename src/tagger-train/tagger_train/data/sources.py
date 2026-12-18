@@ -1,8 +1,9 @@
-"""Thu thập dữ liệu từ file JSONL cục bộ hoặc stream trực tiếp từ Hugging Face."""
+"""Thu thập dữ liệu từ file JSONL cục bộ hoặc stream đa nguồn từ Hugging Face."""
 
 import hashlib
 import json
 import re
+from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -114,21 +115,48 @@ def _load_local_jsonl(
     return records
 
 
-def _iter_hf_rows(dataset_name: str, requested_split: str) -> Iterable[dict[str, Any]]:
+def _decode_class_labels(row: dict[str, Any], features: dict[str, Any]) -> dict[str, Any]:
+    decoded: dict[str, Any] | None = None
+    for col, feat in features.items():
+        int2str = getattr(feat, "int2str", None)
+        val = row.get(col)
+        if callable(int2str) and isinstance(val, int):
+            if decoded is None:
+                decoded = dict(row)
+            decoded[col] = str(int2str(val))
+    return decoded if decoded is not None else row
+
+
+def _iter_hf_rows(
+    dataset_name: str,
+    subset: str | None,
+    requested_split: str,
+) -> Iterable[dict[str, Any]]:
     from datasets import get_dataset_split_names, load_dataset
 
     split_to_use = requested_split
     try:
-        available = get_dataset_split_names(dataset_name)
+        available = (
+            get_dataset_split_names(dataset_name, subset)
+            if subset
+            else get_dataset_split_names(dataset_name)
+        )
         if available and requested_split not in available:
             split_to_use = available[0]
     except Exception:
         split_to_use = requested_split
 
-    stream = load_dataset(dataset_name, split=split_to_use, streaming=True)
+    stream = (
+        load_dataset(dataset_name, subset, split=split_to_use, streaming=True)
+        if subset
+        else load_dataset(dataset_name, split=split_to_use, streaming=True)
+    )
+    raw_features = getattr(stream, "features", None)
+    features: dict[str, Any] = dict(raw_features) if isinstance(raw_features, dict) else {}
+
     for row in stream:
         if isinstance(row, dict):
-            yield row
+            yield _decode_class_labels(row, features)
 
 
 def _load_huggingface_source(
@@ -139,15 +167,26 @@ def _load_huggingface_source(
 ) -> list[LabeledChunk]:
     records: list[LabeledChunk] = []
     docs_taken = 0
-    for row_idx, row in enumerate(_iter_hf_rows(spec.name, spec.split)):
-        if docs_taken >= spec.max_docs:
+    cat_counts: Counter[str] = Counter()
+    scan_ceiling = spec.max_docs * 10
+
+    for row_idx, row in enumerate(_iter_hf_rows(spec.name, spec.subset, spec.split)):
+        if docs_taken >= spec.max_docs or row_idx >= scan_ceiling:
             break
+        category = _pick_first_str(row, spec.category_fields)
+        if (
+            spec.max_per_category is not None
+            and category
+            and cat_counts[category] >= spec.max_per_category
+        ):
+            continue
+
         text = _pick_first_str(row, spec.text_fields)
         if len(text) < min_chunk_chars:
             continue
         title = _pick_first_str(row, spec.title_fields)
-        category = _pick_first_str(row, spec.category_fields)
-        digest = hashlib.sha1(f"{spec.name}:{row_idx}:{title[:80]}".encode()).hexdigest()[:12]
+        src_tag = f"{spec.name}:{spec.subset}" if spec.subset else spec.name
+        digest = hashlib.sha1(f"{src_tag}:{row_idx}:{title[:80]}".encode()).hexdigest()[:12]
         doc_id = f"hf_{digest}"
 
         doc_chunks = split_document_to_chunks(
@@ -158,12 +197,14 @@ def _load_huggingface_source(
 
         added_for_doc = 0
         for c_idx, (sec_path, chunk_text) in enumerate(doc_chunks):
+            effective_sec = sec_path or (title if spec.is_encyclopedic else "")
             labels = mapper.map_chunk(
                 text=chunk_text,
                 title=title,
-                section_path=sec_path,
+                section_path=effective_sec,
                 raw_category=category,
                 default_domain=spec.default_domain,
+                is_lead_encyclopedic=(spec.is_encyclopedic and c_idx == 0),
             )
             if not labels:
                 continue
@@ -172,15 +213,17 @@ def _load_huggingface_source(
                     chunk_id=f"{doc_id}::c{c_idx}",
                     document_id=doc_id,
                     title=title,
-                    section_path=sec_path,
+                    section_path=effective_sec,
                     text=chunk_text,
                     labels=labels,
-                    source=f"hf:{spec.name}",
+                    source=f"hf:{src_tag}",
                 )
             )
             added_for_doc += 1
         if added_for_doc > 0:
             docs_taken += 1
+            if category:
+                cat_counts[category] += 1
     return records
 
 

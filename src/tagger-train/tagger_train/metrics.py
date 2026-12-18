@@ -78,20 +78,21 @@ def tune_thresholds(
     y_prob: NDArray[np.float64],
     label_ids: tuple[str, ...],
 ) -> dict[str, float]:
-    """Dò lưới [0.20..0.80] trên tập validation để tìm ngưỡng F1 tối ưu cho từng nhãn."""
-    grid = np.linspace(0.20, 0.80, num=25)
+    """Dò lưới [0.20..0.92] trên tập validation để tìm ngưỡng F1 tối ưu cho từng nhãn."""
+    grid = np.linspace(0.20, 0.92, num=25)
     tuned: dict[str, float] = {}
     y_true_int = y_true.astype(np.int32)
 
     for col, lid in enumerate(label_ids):
         col_true = y_true_int[:, col]
+        col_prob = y_prob[:, col]
         if col_true.sum() == 0:
-            # Không có mẫu dương trong val thì giữ ngưỡng mặc định an toàn 0.5
-            tuned[lid] = 0.50
+            # Không có mẫu dương trong val: đặt ngưỡng trên bách phân vị 90% của mẫu âm để tránh FP
+            safe_th = min(0.90, max(0.50, float(np.quantile(col_prob, 0.90)) + 0.05))
+            tuned[lid] = round(safe_th, 4)
             continue
         best_th = 0.50
         best_f1 = -1.0
-        col_prob = y_prob[:, col]
         for cand in grid:
             col_pred = (col_prob >= cand).astype(np.int32)
             score = _binary_f1(col_true, col_pred)
