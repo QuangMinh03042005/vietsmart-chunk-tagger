@@ -1,0 +1,143 @@
+"""CLI điều phối pipeline chuẩn bị dữ liệu, huấn luyện PyTorch và đánh giá trên rag.db."""
+
+import argparse
+import json
+import logging
+from collections.abc import Sequence
+from pathlib import Path
+
+from tagger_train.config import PipelineConfig
+from tagger_train.data.split import prepare_dataset
+from tagger_train.rag_eval import evaluate_on_rag_db, export_rag_sample_for_labeling
+from tagger_train.trainer import run_training
+
+
+def _setup_logging() -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)s | %(message)s",
+        datefmt="%H:%M:%S",
+    )
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="tagger-train",
+        description="Công cụ huấn luyện và đánh giá model đa nhãn vietsmart-chunk-tagger.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_prep = sub.add_parser("prepare-data", help="Thu thập dữ liệu, ánh xạ nhãn và chia tập")
+    p_prep.add_argument("--config", type=Path, required=True, help="Đường dẫn YAML config")
+
+    p_train = sub.add_parser("train", help="Huấn luyện model PyTorch và xuất artifact bundle")
+    p_train.add_argument("--config", type=Path, required=True, help="Đường dẫn YAML config")
+    p_train.add_argument(
+        "--output-dir",
+        type=Path,
+        required=True,
+        help="Thư mục xuất artifact (VD: artifacts/v0.1.0)",
+    )
+    p_train.add_argument("--device", default="auto", help="Thiết bị: auto | cpu | cuda")
+
+    p_eval = sub.add_parser(
+        "eval-rag", help="Đánh giá model đã train trên rag.db của vietsmart-rag"
+    )
+    p_eval.add_argument("--artifact", type=Path, required=True, help="Thư mục artifact")
+    p_eval.add_argument("--rag-db", type=Path, required=True, help="Đường dẫn tới rag.db")
+    p_eval.add_argument(
+        "--output-report",
+        type=Path,
+        default=Path("reports/rag_eval_report.json"),
+        help="File JSON lưu báo cáo đánh giá",
+    )
+    p_eval.add_argument("--gold", type=Path, default=None, help="File JSONL nhãn chuẩn (tuỳ chọn)")
+    p_eval.add_argument("--limit", type=int, default=None, help="Giới hạn số chunk đọc thử")
+    p_eval.add_argument("--batch-size", type=int, default=128, help="Batch size khi suy luận")
+    p_eval.add_argument("--device", default="auto", help="Thiết bị: auto | cpu | cuda")
+
+    p_sample = sub.add_parser(
+        "export-rag-sample",
+        help="Xuất mẫu chunk từ rag.db ra JSONL để hỗ trợ gán nhãn tay làm tập Gold",
+    )
+    p_sample.add_argument("--rag-db", type=Path, required=True, help="Đường dẫn tới rag.db")
+    p_sample.add_argument(
+        "--out",
+        type=Path,
+        default=Path("data/processed/rag_gold_template.jsonl"),
+        help="File JSONL đầu ra",
+    )
+    p_sample.add_argument("--n-samples", type=int, default=120, help="Số lượng mẫu xuất")
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    _setup_logging()
+    args = _build_parser().parse_args(argv)
+
+    if args.command == "prepare-data":
+        cfg = PipelineConfig.from_yaml(args.config)
+        summary = prepare_dataset(cfg)
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "train":
+        cfg = PipelineConfig.from_yaml(args.config)
+        report = run_training(cfg, output_dir=args.output_dir, device_name=args.device)
+        print(
+            json.dumps(
+                {
+                    "artifact_dir": report["artifact_dir"],
+                    "device": report["device"],
+                    "vocab_size": report["vocab_size"],
+                    "val_metrics": report["val_metrics"],
+                    "test_metrics": report["test_metrics"],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    if args.command == "eval-rag":
+        report = evaluate_on_rag_db(
+            args.artifact,
+            args.rag_db,
+            output_report=args.output_report,
+            gold_jsonl=args.gold,
+            limit=args.limit,
+            batch_size=args.batch_size,
+            device=args.device,
+        )
+        print(
+            json.dumps(
+                {
+                    "model_version": report["model_version"],
+                    "total_chunks_evaluated": report["total_chunks_evaluated"],
+                    "avg_tags_per_chunk": report["avg_tags_per_chunk"],
+                    "zero_tag_rate": report["zero_tag_rate"],
+                    "label_distribution": report["label_distribution"],
+                    "gold_evaluation": report.get("gold_evaluation"),
+                    "report_saved_to": str(args.output_report),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    if args.command == "export-rag-sample":
+        count = export_rag_sample_for_labeling(
+            args.rag_db,
+            args.out,
+            n_samples=args.n_samples,
+        )
+        print(f"Đã xuất {count} chunk mẫu từ rag.db ra {args.out}")
+        return 0
+
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tagger-infer"
+version = "0.1.0"
+description = "Package suy luận độc lập (SDK, CLI, FastAPI) cho gán nhãn đa nhãn chunk tiếng Việt"
+requires-python = ">=3.12"
+dependencies = [
+    "torch>=2.2.0",
+    "pydantic>=2.6.0",
+    "fastapi>=0.110.0",
+    "uvicorn[standard]>=0.29.0",
+    "pyyaml>=6.0.1",
+]
+
+[project.scripts]
+tagger-infer = "tagger_infer.cli:main"
+tagger-api = "tagger_infer.api.app:run"
+
+[tool.setuptools.packages.find]
+include = ["tagger_infer*"]

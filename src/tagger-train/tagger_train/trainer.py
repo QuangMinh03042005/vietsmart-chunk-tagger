@@ -1,0 +1,303 @@
+"""Vòng lặp huấn luyện PyTorch chuẩn, tối ưu ngưỡng và xuất Versioned Artifact Bundle."""
+
+import copy
+import json
+import logging
+import random
+import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+from numpy.typing import NDArray
+from torch import Tensor, nn
+from torch.utils.data import DataLoader
+
+from tagger_infer.artifact import resolve_device, save_artifact
+from tagger_infer.models.registry import build_model
+from tagger_infer.schemas import ArtifactMetadata, Taxonomy
+from tagger_infer.text import format_chunk_input
+from tagger_infer.tokenizer import WordVocab
+from tagger_train.config import PipelineConfig
+from tagger_train.data.records import LabeledChunk, read_jsonl
+from tagger_train.data.split import prepare_dataset
+from tagger_train.dataset import BatchTensors, ChunkMultiLabelDataset, build_collate_fn
+from tagger_train.metrics import EvalMetrics, evaluate_predictions, tune_thresholds
+
+logger = logging.getLogger(__name__)
+
+
+def set_global_seed(seed: int) -> None:
+    """Cố định seed toàn cục để đảm bảo khả năng tái lập giữa các lần chạy."""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def _detect_git_sha() -> str:
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=3,
+        )
+        return res.stdout.strip() or "uncommitted"
+    except Exception:
+        return "uncommitted"
+
+
+def compute_pos_weight(
+    records: list[LabeledChunk],
+    taxonomy: Taxonomy,
+    *,
+    max_pos_weight: float,
+) -> Tensor:
+    """Tính trọng số mẫu dương (neg / pos) có cắt trần để bù mất cân bằng nhãn."""
+    total = len(records)
+    counts = np.zeros(taxonomy.num_labels, dtype=np.float64)
+    idx_map = taxonomy.index_map()
+    for rec in records:
+        for lid in rec.labels:
+            if lid in idx_map:
+                counts[idx_map[lid]] += 1.0
+
+    pos = np.maximum(counts, 1.0)
+    neg = np.maximum(total - counts, 1.0)
+    weights = np.clip(neg / pos, 1.0, max_pos_weight)
+    return torch.tensor(weights, dtype=torch.float32)
+
+
+def _predict_loader(
+    model: nn.Module,
+    loader: DataLoader[BatchTensors],
+    criterion: nn.Module,
+    device: torch.device,
+) -> tuple[float, NDArray[np.float64], NDArray[np.float64]]:
+    model.eval()
+    total_loss = 0.0
+    total_items = 0
+    all_targets: list[NDArray[np.float64]] = []
+    all_probs: list[NDArray[np.float64]] = []
+
+    with torch.inference_mode():
+        for batch in loader:
+            x = batch.input_ids.to(device)
+            y = batch.targets.to(device)
+            logits = model(x)
+            loss = criterion(logits, y)
+            bs = x.size(0)
+            total_loss += float(loss.item()) * bs
+            total_items += bs
+            all_targets.append(y.cpu().numpy().astype(np.float64))
+            all_probs.append(torch.sigmoid(logits).cpu().numpy().astype(np.float64))
+
+    avg_loss = total_loss / max(1, total_items)
+    return avg_loss, np.vstack(all_targets), np.vstack(all_probs)
+
+
+def _ensure_splits_exist(config: PipelineConfig) -> tuple[list[LabeledChunk], ...]:
+    train_path = config.processed_dir / "train.jsonl"
+    val_path = config.processed_dir / "val.jsonl"
+    test_path = config.processed_dir / "test.jsonl"
+    if not (train_path.is_file() and val_path.is_file() and test_path.is_file()):
+        logger.info(
+            "Chưa có dữ liệu đã xử lý tại %s, tự động chạy prepare_dataset...", config.processed_dir
+        )
+        prepare_dataset(config)
+    return read_jsonl(train_path), read_jsonl(val_path), read_jsonl(test_path)
+
+
+def run_training(
+    config: PipelineConfig,
+    *,
+    output_dir: Path,
+    device_name: str = "auto",
+) -> dict[str, Any]:
+    """Chạy toàn bộ chu trình huấn luyện PyTorch -> tinh chỉnh ngưỡng -> xuất artifact."""
+    set_global_seed(config.train.seed)
+    device = resolve_device(device_name)
+    use_amp = device.type == "cuda"
+
+    taxonomy = Taxonomy.from_yaml(config.taxonomy_path)
+    train_recs, val_recs, test_recs = _ensure_splits_exist(config)
+
+    train_texts = [
+        format_chunk_input(r.text, title=r.title, section_path=r.section_path) for r in train_recs
+    ]
+    vocab = WordVocab.build(train_texts, config.tokenizer)
+
+    min_seq = max(config.model.kernel_sizes)
+    collate_fn = build_collate_fn(vocab, min_len=min_seq)
+    train_loader: DataLoader[BatchTensors] = DataLoader(
+        ChunkMultiLabelDataset(train_recs, taxonomy),  # type: ignore[arg-type]
+        batch_size=config.train.batch_size,
+        shuffle=True,
+        num_workers=config.train.num_workers,
+        collate_fn=collate_fn,  # type: ignore[arg-type]
+    )
+    val_loader: DataLoader[BatchTensors] = DataLoader(
+        ChunkMultiLabelDataset(val_recs, taxonomy),  # type: ignore[arg-type]
+        batch_size=config.train.batch_size,
+        shuffle=False,
+        num_workers=config.train.num_workers,
+        collate_fn=collate_fn,  # type: ignore[arg-type]
+    )
+    test_loader: DataLoader[BatchTensors] = DataLoader(
+        ChunkMultiLabelDataset(test_recs, taxonomy),  # type: ignore[arg-type]
+        batch_size=config.train.batch_size,
+        shuffle=False,
+        num_workers=config.train.num_workers,
+        collate_fn=collate_fn,  # type: ignore[arg-type]
+    )
+
+    model_cfg_dict = config.model.to_model_dict(
+        vocab_size=vocab.size,
+        num_labels=taxonomy.num_labels,
+    )
+    model = build_model(model_cfg_dict).to(device)
+
+    pos_weight = compute_pos_weight(
+        train_recs,
+        taxonomy,
+        max_pos_weight=config.train.max_pos_weight,
+    ).to(device)
+    criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+    optimizer = torch.optim.AdamW(
+        model.parameters(),
+        lr=config.train.lr,
+        weight_decay=config.train.weight_decay,
+    )
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+        optimizer,
+        T_max=max(1, config.train.epochs),
+    )
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+
+    default_thresholds = dict.fromkeys(taxonomy.label_ids, 0.5)
+    best_val_f1 = -1.0
+    best_state = copy.deepcopy(model.state_dict())
+    patience_left = config.train.early_stopping_patience
+    history: list[dict[str, float | int]] = []
+
+    for epoch in range(1, config.train.epochs + 1):
+        model.train()
+        running_loss = 0.0
+        seen = 0
+        for batch in train_loader:
+            x = batch.input_ids.to(device)
+            y = batch.targets.to(device)
+            optimizer.zero_grad(set_to_none=True)
+            with torch.amp.autocast(device_type=device.type, enabled=use_amp):
+                logits = model(x)
+                loss = criterion(logits, y)
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
+            nn.utils.clip_grad_norm_(model.parameters(), config.train.max_grad_norm)
+            scaler.step(optimizer)
+            scaler.update()
+
+            bs = x.size(0)
+            running_loss += float(loss.item()) * bs
+            seen += bs
+
+        scheduler.step()
+        train_loss = running_loss / max(1, seen)
+        val_loss, val_true, val_prob = _predict_loader(model, val_loader, criterion, device)
+        val_metrics: EvalMetrics = evaluate_predictions(
+            val_true,
+            val_prob,
+            default_thresholds,
+            taxonomy.label_ids,
+        )
+        history.append(
+            {
+                "epoch": epoch,
+                "train_loss": round(train_loss, 4),
+                "val_loss": round(val_loss, 4),
+                "val_macro_f1": round(val_metrics.macro_f1, 4),
+                "val_micro_f1": round(val_metrics.micro_f1, 4),
+            }
+        )
+        logger.info(
+            "Epoch %02d/%02d | train_loss=%.4f | val_loss=%.4f | macro_f1=%.4f | micro_f1=%.4f",
+            epoch,
+            config.train.epochs,
+            train_loss,
+            val_loss,
+            val_metrics.macro_f1,
+            val_metrics.micro_f1,
+        )
+
+        if val_metrics.macro_f1 > best_val_f1:
+            best_val_f1 = val_metrics.macro_f1
+            best_state = copy.deepcopy(model.state_dict())
+            patience_left = config.train.early_stopping_patience
+        else:
+            patience_left -= 1
+            if patience_left <= 0:
+                logger.info("Early stopping kích hoạt tại epoch %d.", epoch)
+                break
+
+    model.load_state_dict(best_state)
+    _, val_true_best, val_prob_best = _predict_loader(model, val_loader, criterion, device)
+    tuned_thresholds = tune_thresholds(val_true_best, val_prob_best, taxonomy.label_ids)
+    calibrated_val = evaluate_predictions(
+        val_true_best,
+        val_prob_best,
+        tuned_thresholds,
+        taxonomy.label_ids,
+    )
+
+    _, test_true, test_prob = _predict_loader(model, test_loader, criterion, device)
+    test_metrics = evaluate_predictions(
+        test_true,
+        test_prob,
+        tuned_thresholds,
+        taxonomy.label_ids,
+    )
+
+    metadata = ArtifactMetadata(
+        model_version=config.version,
+        arch=config.model.arch,
+        trained_at=datetime.now(UTC).isoformat(),
+        git_sha=_detect_git_sha(),
+        dataset_summary={
+            "train_chunks": len(train_recs),
+            "val_chunks": len(val_recs),
+            "test_chunks": len(test_recs),
+            "vocab_size": vocab.size,
+        },
+        val_metrics=calibrated_val.summary_dict(),
+        test_metrics=test_metrics.summary_dict(),
+    )
+
+    save_artifact(
+        output_dir,
+        model=model,
+        model_config=model_cfg_dict,
+        vocab=vocab,
+        taxonomy=taxonomy,
+        thresholds=tuned_thresholds,
+        metadata=metadata,
+    )
+    report: dict[str, Any] = {
+        "artifact_dir": str(output_dir),
+        "device": str(device),
+        "vocab_size": vocab.size,
+        "val_metrics": calibrated_val.summary_dict(),
+        "test_metrics": test_metrics.summary_dict(),
+        "test_per_label_f1": test_metrics.per_label_f1,
+        "thresholds": tuned_thresholds,
+        "history": history,
+    }
+    (output_dir / "training_report.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return report

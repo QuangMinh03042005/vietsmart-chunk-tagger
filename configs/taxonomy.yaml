@@ -1,0 +1,222 @@
+version: "0.1.0"
+description: "Bộ nhãn đa nhãn cho chunk văn bản tiếng Việt của hệ thống vietsmart-rag"
+
+labels:
+  # === NHÓM 1: LĨNH VỰC / CHỦ ĐỀ (DOMAIN) ===
+  - id: phap_luat_hanh_chinh
+    group: domain
+    name_vi: "Pháp luật & Hành chính công"
+    description: "Văn bản quy phạm pháp luật, cơ quan nhà nước, hành chính công, ủy ban nhân dân"
+    keywords:
+      - "quốc hội"
+      - "chính phủ"
+      - "nghị định"
+      - "thông tư"
+      - "quyết định"
+      - "ủy ban nhân dân"
+      - "ubnd"
+      - "hành chính"
+      - "công chức"
+      - "bí mật nhà nước"
+      - "luật số"
+
+  - id: tai_chinh_ngan_hang
+    group: domain
+    name_vi: "Tài chính, Ngân hàng & Đấu thầu"
+    description: "Ngân hàng nhà nước, tiền tệ, tín dụng, thuế, ngân sách, kế toán, đấu thầu"
+    keywords:
+      - "ngân hàng"
+      - "tiền tệ"
+      - "tín dụng"
+      - "lãi suất"
+      - "thuế"
+      - "ngân sách"
+      - "tài chính"
+      - "kho bạc"
+      - "đấu thầu"
+      - "gói thầu"
+      - "chứng khoán"
+      - "phát hành tiền"
+
+  - id: dat_dai_xay_dung
+    group: domain
+    name_vi: "Đất đai, Nhà ở & Xây dựng"
+    description: "Quyền sử dụng đất, quy hoạch đô thị, bất động sản, nhà ở, công trình xây dựng"
+    keywords:
+      - "đất đai"
+      - "quyền sử dụng đất"
+      - "thu hồi đất"
+      - "bồi thường"
+      - "nhà ở"
+      - "bất động sản"
+      - "chung cư"
+      - "xây dựng"
+      - "quy hoạch"
+      - "cấp giấy chứng nhận"
+
+  - id: y_te_suc_khoe
+    group: domain
+    name_vi: "Y tế & Sức khỏe"
+    description: "Khám bệnh, chữa bệnh, dược phẩm, bệnh viện, bảo hiểm y tế, phòng chống dịch"
+    keywords:
+      - "khám bệnh"
+      - "chữa bệnh"
+      - "bệnh viện"
+      - "y tế"
+      - "bác sĩ"
+      - "dược"
+      - "thuốc"
+      - "bệnh nhân"
+      - "sức khỏe"
+      - "vắc xin"
+      - "dịch bệnh"
+
+  - id: giao_duc_dao_tao
+    group: domain
+    name_vi: "Giáo dục & Đào tạo"
+    description: "Trường học, chương trình giáo dục, đại học, học sinh, sinh viên, nhà giáo, tuyển sinh"
+    keywords:
+      - "giáo dục"
+      - "đào tạo"
+      - "học sinh"
+      - "sinh viên"
+      - "nhà giáo"
+      - "giảng viên"
+      - "trường học"
+      - "đại học"
+      - "tuyển sinh"
+      - "văn bằng"
+      - "chương trình học"
+
+  - id: cong_nghe_an_ninh_mang
+    group: domain
+    name_vi: "Công nghệ & An ninh mạng"
+    description: "Công nghệ thông tin, chuyển đổi số, an ninh mạng, dữ liệu cá nhân, viễn thông, AI"
+    keywords:
+      - "an ninh mạng"
+      - "không gian mạng"
+      - "hệ thống thông tin"
+      - "dữ liệu cá nhân"
+      - "công nghệ thông tin"
+      - "chuyển đổi số"
+      - "phần mềm"
+      - "trí tuệ nhân tạo"
+      - "viễn thông"
+      - "mạng máy tính"
+
+  - id: kinh_te_doanh_nghiep
+    group: domain
+    name_vi: "Kinh tế, Thương mại & Doanh nghiệp"
+    description: "Doanh nghiệp, đầu tư, thương mại, quản lý giá, thị trường, xuất nhập khẩu"
+    keywords:
+      - "doanh nghiệp"
+      - "kinh doanh"
+      - "thương mại"
+      - "đầu tư"
+      - "thị trường"
+      - "định giá"
+      - "bình ổn giá"
+      - "xuất khẩu"
+      - "nhập khẩu"
+      - "cổ phần"
+      - "hợp đồng thương mại"
+
+  - id: xa_hoi_tong_hop
+    group: domain
+    name_vi: "Văn hóa, Xã hội & Tổng hợp"
+    description: "Văn hóa, lịch sử, địa lý, đời sống xã hội, môi trường, kiến thức bách khoa"
+    keywords:
+      - "văn hóa"
+      - "lịch sử"
+      - "di sản"
+      - "du lịch"
+      - "xã hội"
+      - "môi trường"
+      - "dân số"
+      - "địa lý"
+      - "nghệ thuật"
+      - "thể thao"
+
+  # === NHÓM 2: CHỨC NĂNG / LOẠI NỘI DUNG CHUNK (FUNCTION) ===
+  - id: dinh_nghia_giai_thich
+    group: function
+    name_vi: "Định nghĩa & Giải thích phạm vi"
+    description: "Giải thích từ ngữ, khái niệm, phạm vi điều chỉnh, đối tượng áp dụng"
+    keywords:
+      - "giải thích từ ngữ"
+      - "phạm vi điều chỉnh"
+      - "đối tượng áp dụng"
+      - "được hiểu là"
+      - "trong luật này"
+      - "trong nghị định này"
+      - "là khái niệm"
+      - "bao gồm các loại"
+
+  - id: quy_dinh_nghia_vu
+    group: function
+    name_vi: "Quy định, Quyền & Nghĩa vụ"
+    description: "Quyền, nghĩa vụ, trách nhiệm, nguyên tắc thực hiện, các hành vi bị nghiêm cấm"
+    keywords:
+      - "quyền và nghĩa vụ"
+      - "trách nhiệm của"
+      - "có nghĩa vụ"
+      - "có quyền"
+      - "hành vi bị nghiêm cấm"
+      - "nghiêm cấm các hành vi"
+      - "nguyên tắc"
+      - "phải bảo đảm"
+
+  - id: thu_tuc_ho_so
+    group: function
+    name_vi: "Trình tự, Thủ tục & Hồ sơ"
+    description: "Hồ sơ, trình tự, thủ tục, thời hạn giải quyết, thẩm quyền cấp phép/phê duyệt"
+    keywords:
+      - "hồ sơ bao gồm"
+      - "hồ sơ đề nghị"
+      - "trình tự thực hiện"
+      - "thủ tục"
+      - "thời hạn giải quyết"
+      - "ngày làm việc"
+      - "nộp hồ sơ"
+      - "cấp giấy phép"
+      - "thẩm quyền phê duyệt"
+
+  - id: che_tai_xu_phat
+    group: function
+    name_vi: "Chế tài, Thanh tra & Xử lý vi phạm"
+    description: "Xử phạt vi phạm hành chính, mức phạt tiền, kỷ luật, bồi thường thiệt hại, khiếu nại"
+    keywords:
+      - "xử lý vi phạm"
+      - "xử phạt vi phạm"
+      - "phạt tiền từ"
+      - "thu hồi giấy phép"
+      - "truy cứu trách nhiệm hình sự"
+      - "kỷ luật"
+      - "khiếu nại"
+      - "tố cáo"
+      - "thanh tra"
+
+  - id: hieu_luc_thi_hanh
+    group: function
+    name_vi: "Hiệu lực & Điều khoản thi hành"
+    description: "Thời điểm có hiệu lực, bãi bỏ văn bản cũ, điều khoản chuyển tiếp, tổ chức thực hiện"
+    keywords:
+      - "hiệu lực thi hành"
+      - "có hiệu lực kể từ ngày"
+      - "điều khoản chuyển tiếp"
+      - "hết hiệu lực"
+      - "bãi bỏ"
+      - "tổ chức thực hiện"
+      - "chịu trách nhiệm thi hành"
+
+  - id: bang_bieu_so_lieu
+    group: function
+    name_vi: "Bảng biểu, Định mức & Số liệu"
+    description: "Bảng Markdown, phụ lục biểu mẫu, chỉ tiêu thống kê, tỷ lệ phần trăm, định mức chi tiết"
+    keywords:
+      - "|---|"
+      - "phụ lục"
+      - "biểu mẫu"
+      - "bảng tổng hợp"
+      - "định mức"
+      - "đơn vị tính"

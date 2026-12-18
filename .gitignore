@@ -1,0 +1,24 @@
+# Python & Virtualenv
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Data & Model Artifacts (không commit file nặng; giữ data/fixtures/)
+data/processed/
+data/raw/
+data/cache/
+artifacts/
+reports/
+*.pt
+*.pth
+*.onnx
+*.db
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.env

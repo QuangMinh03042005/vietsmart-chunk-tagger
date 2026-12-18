@@ -1,0 +1,53 @@
+version: "0.1.0"
+taxonomy_path: "configs/taxonomy.yaml"
+processed_dir: "data/processed/v0.1"
+
+data:
+  max_chunk_chars: 1200
+  min_chunk_chars: 40
+  train_ratio: 0.8
+  val_ratio: 0.1
+  seed: 42
+  sources:
+    - kind: "huggingface"
+      name: "undertheseanlp/UTS_VLC"
+      split: "train"
+      max_docs: 400
+      max_chunks_per_doc: 30
+      text_fields: ["content", "text", "body"]
+      title_fields: ["title", "doc_title", "name"]
+      category_fields: ["type", "category", "domain"]
+      default_domain: "phap_luat_hanh_chinh"
+    - kind: "huggingface"
+      name: "BaoNhan/Vietnam_News_3_Sources"
+      split: "train"
+      max_docs: 4000
+      max_chunks_per_doc: 3
+      text_fields: ["content", "text", "abstract", "description"]
+      title_fields: ["title", "headline"]
+      category_fields: ["category", "topic", "label_name", "label"]
+      default_domain: null
+
+tokenizer:
+  max_vocab_size: 30000
+  min_freq: 2
+  max_seq_len: 256
+
+model:
+  arch: "textcnn"
+  embed_dim: 128
+  num_filters: 128
+  kernel_sizes: [2, 3, 4, 5]
+  embed_dropout: 0.15
+  fc_dropout: 0.30
+
+train:
+  epochs: 15
+  batch_size: 64
+  lr: 0.002
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  max_pos_weight: 12.0
+  early_stopping_patience: 4
+  num_workers: 2
+  seed: 42

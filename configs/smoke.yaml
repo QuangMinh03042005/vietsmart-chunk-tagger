@@ -1,0 +1,37 @@
+version: "0.1.0-smoke"
+taxonomy_path: "configs/taxonomy.yaml"
+processed_dir: "data/processed/smoke"
+
+data:
+  max_chunk_chars: 1200
+  min_chunk_chars: 25
+  train_ratio: 0.7
+  val_ratio: 0.15
+  seed: 42
+  sources:
+    - kind: "local_jsonl"
+      path: "data/fixtures/smoke_chunks.jsonl"
+
+tokenizer:
+  max_vocab_size: 5000
+  min_freq: 1
+  max_seq_len: 128
+
+model:
+  arch: "textcnn"
+  embed_dim: 64
+  num_filters: 32
+  kernel_sizes: [2, 3, 4, 5]
+  embed_dropout: 0.10
+  fc_dropout: 0.20
+
+train:
+  epochs: 8
+  batch_size: 8
+  lr: 0.004
+  weight_decay: 0.005
+  max_grad_norm: 1.0
+  max_pos_weight: 8.0
+  early_stopping_patience: 4
+  num_workers: 0
+  seed: 42

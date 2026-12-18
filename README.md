@@ -1,0 +1,177 @@
+# vietsmart-chunk-tagger
+
+[![CI](https://github.com/QuangMinh03042005/vietsmart-chunk-tagger/actions/workflows/ci.yml/badge.svg)][ci]
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)][license]
+
+Hệ thống Deep Learning xây dựng bằng **PyTorch từ đầu** để **gán nhãn đa nhãn (multi-label tagging)** cho các chunk văn bản tiếng Việt của hệ thống [`vietsmart-rag`](https://github.com/QuangMinh03042005/vietsmart-rag).
+
+Dự án được thiết kế theo quy trình ML Engineering tách bạch hoàn toàn giữa **Training** (chạy trên Google Colab GPU, dữ liệu từ Internet) và **Production Inference** (SDK, CLI, FastAPI microservice nhẹ, không kéo theo thư viện huấn luyện).
+
+---
+
+## 1. Kiến trúc hệ thống E2E
+
+```mermaid
+flowchart LR
+  subgraph DATA ["1. Data Pipeline (tagger-train)"]
+    HF["Hugging Face Datasets<br/>(Legal + News VI)"] --> MAP["LabelMapper<br/>(taxonomy.yaml - 14 nhãn)"]
+    MAP --> SPLIT["Group Split theo document_id<br/>train / val / test JSONL"]
+  end
+
+  subgraph TRAIN ["2. Colab GPU Training (tagger-train)"]
+    SPLIT --> LOOP["PyTorch Trainer<br/>AMP · AdamW · Cosine LR · pos_weight"]
+    LOOP --> TUNE["Per-label Threshold Tuning<br/>(tối ưu F1 trên tập val)"]
+    TUNE --> ART[("Artifact Bundle<br/>artifacts/v0.1.0/")]
+  end
+
+  subgraph INFER ["3. Real Inference (tagger-infer)"]
+    ART --> SDK["Python SDK<br/>(ChunkTagger)"]
+    SDK --> API["FastAPI Microservice<br/>/health · /v1/tag · /v1/tag/batch"]
+    SDK --> CLI["CLI<br/>(tagger-infer)"]
+  end
+
+  subgraph EVAL ["4. Đánh giá trên vietsmart-rag"]
+    RAGDB[("vietsmart-rag<br/>rag.db")] --> RAGEVAL["tagger-train eval-rag"]
+    ART --> RAGEVAL
+    RAGEVAL --> REP["Báo cáo phân bố nhãn<br/>& Gold F1 / mAP"]
+  end
+```
+
+---
+
+## 2. Sơ đồ chi tiết kiến trúc Model v0.1.0 (`TextCNNClassifier`)
+
+Chi tiết toán học và lý do thiết kế xem thêm tại [docs/model_architecture.md](docs/model_architecture.md).
+
+```mermaid
+flowchart TD
+  IN["Chunk Input: title + ' | ' + section_path + '\n' + text"] --> NORM["normalize_text() + WordVocab.encode()<br/>input_ids [B, L] & valid_mask [B, L] (pad_id=0)"]
+  NORM --> EMB["nn.Embedding(V, 128, padding_idx=0) + Dropout(0.15)<br/>[B, L, 128] → Transpose → [B, 128, L]"]
+
+  EMB --> C2["Conv1d(128→128, k=2) + ReLU<br/>[B, 128, L-1]"]
+  EMB --> C3["Conv1d(128→128, k=3) + ReLU<br/>[B, 128, L-2]"]
+  EMB --> C4["Conv1d(128→128, k=4) + ReLU<br/>[B, 128, L-3]"]
+  EMB --> C5["Conv1d(128→128, k=5) + ReLU<br/>[B, 128, L-4]"]
+
+  C2 --> P2["MaskedMaxPool ⊕ MaskedMeanPool<br/>[B, 256]"]
+  C3 --> P3["MaskedMaxPool ⊕ MaskedMeanPool<br/>[B, 256]"]
+  C4 --> P4["MaskedMaxPool ⊕ MaskedMeanPool<br/>[B, 256]"]
+  C5 --> P5["MaskedMaxPool ⊕ MaskedMeanPool<br/>[B, 256]"]
+
+  P2 & P3 & P4 & P5 --> CAT["Concat 4 nhánh → [B, 1024]"]
+  CAT --> HEAD["LayerNorm(1024) → Dropout(0.30) → Linear(1024 → 14)<br/>Raw Logits z: [B, 14]"]
+
+  HEAD -->|"Training"| LOSS["BCEWithLogitsLoss(pos_weight)"]
+  HEAD -->|"Inference"| PRED["Sigmoid p = σ(z) ≥ τ_c (thresholds.json)"]
+```
+
+---
+
+## 3. Cấu trúc Repository (`uv` Workspace)
+
+```text
+vietsmart-chunk-tagger/
+├── configs/
+│   ├── taxonomy.yaml          # 14 nhãn cố định (8 domain + 6 function)
+│   ├── v0.1.yaml              # Cấu hình train chính thức trên Google Colab
+│   └── smoke.yaml             # Cấu hình chạy thử E2E offline trên CPU trong vài giây
+├── data/fixtures/             # Dữ liệu mẫu tiếng Việt phục vụ CI & smoke test offline
+├── docs/
+│   └── model_architecture.md  # Phân tích chi tiết kiến trúc model & luồng tensor
+├── notebooks/
+│   └── colab_train.ipynb      # Launcher mỏng chạy huấn luyện trên Google Colab GPU
+└── src/
+    ├── tagger-infer/          # Package Inference độc lập (torch, fastapi, pydantic, pyyaml)
+    └── tagger-train/          # Package Data Pipeline, PyTorch Trainer & rag.db Evaluator
+```
+
+### Hợp đồng đóng gói Artifact (`artifacts/<version>/`)
+
+Mỗi phiên bản model sau khi train trên Colab xuất ra một thư mục tự chứa (self-contained):
+- `model.pt`: Trọng số PyTorch thuần (`state_dict`, nạp an toàn bằng `weights_only=True`).
+- `model_config.json`: Tên kiến trúc (`textcnn`) và siêu tham số khởi tạo mạng.
+- `vocab.json`: Từ điển và cấu hình `TokenizerConfig`.
+- `taxonomy.json`: Danh sách nhãn theo đúng thứ tự cột logit.
+- `thresholds.json`: Ngưỡng quyết định $\tau_c$ tối ưu F1 riêng cho từng nhãn.
+- `metadata.json`: `model_version`, `git_sha`, thời gian train, thống kê tập dữ liệu và điểm `val`/`test`.
+
+---
+
+## 4. Cài đặt & Quickstart (Local)
+
+Yêu cầu: **Python 3.12**, **`uv` ≥ 0.6**.
+
+```powershell
+uv sync --all-packages --group dev
+```
+
+### 4.1. Chạy thử E2E trên CPU Local (Smoke Pipeline)
+
+```powershell
+uv run tagger-train train --config configs/smoke.yaml --output-dir artifacts/smoke-v0.1.0
+```
+
+### 4.2. Chạy Inference độc lập (CLI & FastAPI Microservice)
+
+```powershell
+# Suy luận nhanh từ CLI
+uv run tagger-infer `
+  --artifact artifacts/smoke-v0.1.0 `
+  --title "Luật An ninh mạng" `
+  --section "Điều 8" `
+  --text "Nghiêm cấm các hành vi tấn công hệ thống thông tin và dữ liệu cá nhân."
+
+# Khởi chạy FastAPI service (mặc định http://127.0.0.1:8002, Swagger tại /docs)
+$env:TAGGER_ARTIFACT_DIR="artifacts/smoke-v0.1.0"
+uv run tagger-api
+```
+
+### 4.3. Đánh giá trực tiếp trên `rag.db` của `vietsmart-rag`
+
+```powershell
+uv run tagger-train eval-rag `
+  --artifact artifacts/smoke-v0.1.0 `
+  --rag-db ../vietsmart-rag/data/rag-core/rag.db `
+  --output-report reports/rag_eval_smoke.json
+```
+
+Để xuất 120 chunk mẫu từ `rag.db` ra file JSONL phục vụ chấm nhãn tay (tạo tập Gold Eval):
+
+```powershell
+uv run tagger-train export-rag-sample `
+  --rag-db ../vietsmart-rag/data/rag-core/rag.db `
+  --out data/processed/rag_gold_template.jsonl `
+  --n-samples 120
+```
+
+---
+
+## 5. Quy trình Huấn luyện trên Google Colab
+
+1. Push code lên GitHub (hoặc tag phiên bản, ví dụ `v0.1.0`).
+2. Mở `notebooks/colab_train.ipynb` trên Google Colab (chọn Runtime **T4 GPU**).
+3. Chạy 5 cell để tải dữ liệu Hugging Face (`undertheseanlp/UTS_VLC` + `BaoNhan/Vietnam_News_3_Sources`), huấn luyện `TextCNNClassifier` và lưu `artifacts/v0.1.0/` vào Google Drive.
+4. Tải thư mục `artifacts/v0.1.0/` về máy local để chạy `tagger-api` hoặc đánh giá bằng `tagger-train eval-rag`.
+
+---
+
+## 6. Kiểm tra chất lượng mã nguồn
+
+```powershell
+uv run ruff format --check src
+uv run ruff check src
+uv run basedpyright src
+uv run pytest -q
+```
+
+---
+
+## 7. Lộ trình Phiên bản (Roadmap)
+
+- **`v0.1.0`** *(hiện tại)*: Baseline E2E hoàn chỉnh, 2 package tách biệt (`tagger-infer` / `tagger-train`), `WordVocab` + `TextCNNClassifier` từ đầu, Colab runner, FastAPI/CLI/SDK, đánh giá trên `rag.db`.
+- **`v0.2.0`**: Subword BPE tokenizer tự train, kiến trúc `BiGRUAttentionClassifier`, hàm mất mát Asymmetric Loss (ASL) và bộ Gold Eval chuẩn từ `rag.db`.
+- **`v0.3.0`**: Mini Transformer Encoder từ đầu, active learning bổ sung dữ liệu khó từ `rag.db`, xuất **ONNX Runtime** tối ưu tốc độ CPU.
+- **`v1.0.0`**: Fine-tune pretrained tiếng Việt (`PhoBERT` / `XLM-R`), đóng gói Docker và tích hợp trực tiếp vào bước ingest của `vietsmart-rag`.
+
+[ci]: https://github.com/QuangMinh03042005/vietsmart-chunk-tagger/actions/workflows/ci.yml
+[license]: LICENSE
