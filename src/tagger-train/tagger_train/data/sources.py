@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import re
 from collections import Counter
 from collections.abc import Iterable
@@ -12,6 +13,8 @@ from tagger_infer.schemas import Taxonomy
 from tagger_train.config import SourceSpec
 from tagger_train.data.mapper import LabelMapper
 from tagger_train.data.records import LabeledChunk
+
+logger = logging.getLogger(__name__)
 
 _ARTICLE_SPLIT_RE = re.compile(r"\n(?=(?:Chương\s+[IVXLCDM\d]+|Điều\s+\d+[.:]))", re.IGNORECASE)
 _PARA_SPLIT_RE = re.compile(r"\n{2,}")
@@ -131,6 +134,9 @@ def _iter_hf_rows(
     dataset_name: str,
     subset: str | None,
     requested_split: str,
+    *,
+    streaming: bool = True,
+    seed: int = 42,
 ) -> Iterable[dict[str, Any]]:
     from datasets import get_dataset_split_names, load_dataset
 
@@ -146,17 +152,32 @@ def _iter_hf_rows(
     except Exception:
         split_to_use = requested_split
 
-    stream = (
-        load_dataset(dataset_name, subset, split=split_to_use, streaming=True)
+    ds = (
+        load_dataset(dataset_name, subset, split=split_to_use, streaming=streaming)
         if subset
-        else load_dataset(dataset_name, split=split_to_use, streaming=True)
+        else load_dataset(dataset_name, split=split_to_use, streaming=streaming)
     )
-    raw_features = getattr(stream, "features", None)
+    if not streaming and hasattr(ds, "shuffle"):
+        ds = ds.shuffle(seed=seed)
+
+    raw_features = getattr(ds, "features", None)
     features: dict[str, Any] = dict(raw_features) if isinstance(raw_features, dict) else {}
 
-    for row in stream:
-        if isinstance(row, dict):
-            yield _decode_class_labels(row, features)
+    yielded = 0
+    try:
+        for row in ds:
+            if isinstance(row, dict):
+                yielded += 1
+                yield _decode_class_labels(row, features)
+    except OSError as exc:
+        if yielded == 0:
+            raise
+        logger.warning(
+            "Luồng stream %s gặp lỗi socket (%s) sau %d dòng; giữ lại dữ liệu đã thu thập.",
+            dataset_name,
+            exc,
+            yielded,
+        )
 
 
 def _load_huggingface_source(
@@ -170,7 +191,13 @@ def _load_huggingface_source(
     cat_counts: Counter[str] = Counter()
     scan_ceiling = spec.max_docs * 10
 
-    for row_idx, row in enumerate(_iter_hf_rows(spec.name, spec.subset, spec.split)):
+    rows_iter = _iter_hf_rows(
+        spec.name,
+        spec.subset,
+        spec.split,
+        streaming=spec.streaming,
+    )
+    for row_idx, row in enumerate(rows_iter):
         if docs_taken >= spec.max_docs or row_idx >= scan_ceiling:
             break
         category = _pick_first_str(row, spec.category_fields)

@@ -33,6 +33,7 @@ data:
     - kind: "huggingface"
       name: "NamSyntax/vietnamese-news-classification"
       split: "train"
+      streaming: false
       max_docs: 4400
       max_chunks_per_doc: 2
       max_per_category: 450

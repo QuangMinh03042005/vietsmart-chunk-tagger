@@ -22,6 +22,7 @@ class SourceSpec:
     max_chunks_per_doc: int = 25
     max_per_category: int | None = None
     is_encyclopedic: bool = False
+    streaming: bool = True
     text_fields: tuple[str, ...] = ("content", "text")
     title_fields: tuple[str, ...] = ("title",)
     category_fields: tuple[str, ...] = ("category", "topic", "type", "label")
@@ -45,6 +46,7 @@ class SourceSpec:
             max_chunks_per_doc=int(raw.get("max_chunks_per_doc", 25)),
             max_per_category=int(max_cat_raw) if max_cat_raw is not None else None,
             is_encyclopedic=bool(raw.get("is_encyclopedic", False)),
+            streaming=bool(raw.get("streaming", True)),
             text_fields=tuple(str(x) for x in raw.get("text_fields", ["content", "text"])),
             title_fields=tuple(str(x) for x in raw.get("title_fields", ["title"])),
             category_fields=tuple(str(x) for x in raw.get("category_fields", ["category"])),
