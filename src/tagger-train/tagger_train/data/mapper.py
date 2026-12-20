@@ -40,9 +40,14 @@ _CATEGORY_ALIASES: dict[str, str] = {
 _MARKDOWN_TABLE_RE = re.compile(r"\|(?:\s*:?-{2,}:?\s*\|)+")
 _NUMERIC_DENSE_RE = re.compile(r"(?:\d+[.,]?\d*\s*(?:%|đồng|vnđ|triệu|tỷ|m2|km2|usd)){3,}")
 _ENCYCLOPEDIC_DEF_RE = re.compile(
-    r"^[^\n]{2,140}\s+là\s+(?:một\s+)?(?:lĩnh vực|hệ thống|phương pháp|chế phẩm|ngôn ngữ|tổ chức|"
+    r"^[^\n|]{2,140}\s+là\s+(?:một\s+)?(?:lĩnh vực|hệ thống|phương pháp|chế phẩm|ngôn ngữ|tổ chức|"
     r"khái niệm|thuật ngữ|quá trình|hình thức|nhóm|bệnh|công nghệ|cơ chế|mô hình|phần mềm|"
     r"thiết bị)",
+    flags=re.IGNORECASE | re.MULTILINE,
+)
+_NEGATED_SANCTION_RE = re.compile(
+    r"không\s+(?:đang\s+)?(?:trong\s+thời\s+hạn|bị)\s+(?:xử\s+lý\s+kỷ\s+luật|truy\s+cứu\s+"
+    r"trách\s+nhiệm\s+hình\s+sự|xử\s+phạt|thu\s+hồi\s+giấy\s+phép)",
     flags=re.IGNORECASE,
 )
 
@@ -73,11 +78,13 @@ class LabelMapper:
         section_path: str = "",
         raw_category: str = "",
         default_domain: str | None = None,
+        always_domains: tuple[str, ...] = (),
         is_lead_encyclopedic: bool = False,
     ) -> tuple[str, ...]:
-        matched: set[str] = set()
+        matched: set[str] = {dom for dom in always_domains if dom in self._valid_ids}
         cat_norm = _clean_lower(raw_category)
         full_text = _clean_lower(f"{title} | {section_path}\n{text}")
+        sanction_text = _NEGATED_SANCTION_RE.sub(" ", full_text)
         title_lower = _clean_lower(title)
 
         for alias, label_id in _CATEGORY_ALIASES.items():
@@ -92,7 +99,8 @@ class LabelMapper:
                 matched.add("xa_hoi_tong_hop")
 
         for spec in self._taxonomy.labels:
-            hits = sum(1 for kw in spec.keywords if _clean_lower(kw) in full_text)
+            haystack = sanction_text if spec.id == "che_tai_xu_phat" else full_text
+            hits = sum(1 for kw in spec.keywords if _clean_lower(kw) in haystack)
             title_hit = any(_clean_lower(kw) in title_lower for kw in spec.keywords)
             if spec.group == "domain":
                 if title_hit or hits >= 2:

@@ -1,4 +1,4 @@
-version: "0.2.0"
+version: "0.3.0"
 description: "Bộ nhãn đa nhãn cho chunk văn bản tiếng Việt của hệ thống vietsmart-rag"
 
 labels:
@@ -19,6 +19,9 @@ labels:
       - "công chức"
       - "bí mật nhà nước"
       - "luật số"
+      - "luật "
+      - "bộ luật"
+      - "nghị quyết"
 
   - id: tai_chinh_ngan_hang
     group: domain
@@ -200,12 +203,13 @@ labels:
     description: "Quyền, nghĩa vụ, trách nhiệm, nguyên tắc thực hiện, các hành vi bị nghiêm cấm"
     keywords:
       - "quyền và nghĩa vụ"
+      - "có các quyền"
+      - "có trách nhiệm"
       - "trách nhiệm của"
       - "có nghĩa vụ"
-      - "có quyền"
       - "hành vi bị nghiêm cấm"
-      - "nghiêm cấm các hành vi"
-      - "nguyên tắc"
+      - "nghiêm cấm"
+      - "không được thực hiện"
       - "phải bảo đảm"
 
   - id: thu_tuc_ho_so

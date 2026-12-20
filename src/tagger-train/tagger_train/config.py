@@ -27,6 +27,7 @@ class SourceSpec:
     title_fields: tuple[str, ...] = ("title",)
     category_fields: tuple[str, ...] = ("category", "topic", "type", "label")
     default_domain: str | None = None
+    always_domains: tuple[str, ...] = ()
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "SourceSpec":
@@ -51,6 +52,7 @@ class SourceSpec:
             title_fields=tuple(str(x) for x in raw.get("title_fields", ["title"])),
             category_fields=tuple(str(x) for x in raw.get("category_fields", ["category"])),
             default_domain=str(default_dom) if default_dom else None,
+            always_domains=tuple(str(x) for x in raw.get("always_domains", [])),
         )
 
 
@@ -93,6 +95,10 @@ class ModelSectionConfig:
     hidden_dim: int = 160
     num_layers: int = 2
     num_heads: int = 4
+    d_model: int = 128
+    ffn_dim: int = 256
+    max_pos_len: int = 512
+    dropout: float = 0.15
     embed_dropout: float = 0.15
     rnn_dropout: float = 0.20
     fc_dropout: float = 0.30
@@ -103,6 +109,20 @@ class ModelSectionConfig:
         return 2
 
     def to_model_dict(self, *, vocab_size: int, num_labels: int) -> dict[str, Any]:
+        if self.arch == "transformer":
+            return {
+                "arch": "transformer",
+                "vocab_size": vocab_size,
+                "num_labels": num_labels,
+                "d_model": self.d_model,
+                "num_heads": self.num_heads,
+                "num_layers": self.num_layers,
+                "ffn_dim": self.ffn_dim,
+                "max_pos_len": self.max_pos_len,
+                "dropout": self.dropout,
+                "fc_dropout": self.fc_dropout,
+                "pad_id": 0,
+            }
         if self.arch == "bigru_attn":
             return {
                 "arch": "bigru_attn",
@@ -139,6 +159,10 @@ class ModelSectionConfig:
             hidden_dim=int(raw.get("hidden_dim", 160)),
             num_layers=int(raw.get("num_layers", 2)),
             num_heads=int(raw.get("num_heads", 4)),
+            d_model=int(raw.get("d_model", 128)),
+            ffn_dim=int(raw.get("ffn_dim", 256)),
+            max_pos_len=int(raw.get("max_pos_len", 512)),
+            dropout=float(raw.get("dropout", 0.15)),
             embed_dropout=float(raw.get("embed_dropout", 0.15)),
             rnn_dropout=float(raw.get("rnn_dropout", 0.20)),
             fc_dropout=float(raw.get("fc_dropout", 0.30)),

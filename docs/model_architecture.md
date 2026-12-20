@@ -1,70 +1,75 @@
-# Kiến trúc Model Chi tiết — `vietsmart-chunk-tagger` (`v0.1.0` & `v0.2.0`)
+# Kiến trúc Model Chi tiết — `vietsmart-chunk-tagger` (`v0.1.0` → `v0.3.0`)
 
-Tài liệu này mô tả chi tiết luồng biến đổi tensor, bộ tách từ con BPE, cơ chế **Masked Pooling** và hàm mất mát của hai thế hệ kiến trúc tự xây dựng bằng PyTorch trong `src/tagger-infer/tagger_infer/models/`.
+Tài liệu này mô tả chi tiết luồng biến đổi tensor của 3 thế hệ kiến trúc tự xây dựng bằng PyTorch trong `src/tagger-infer/tagger_infer/models/`.
 
 ---
 
-## 1. Kiến trúc `v0.2.0`: `BiGRUAttentionClassifier` + `SubwordBPETokenizer` + `AsymmetricLoss`
+## 1. Kiến trúc `v0.3.0` (Mới nhất): Vanilla Mini `TransformerClassifier`
 
-### 1.1. Sơ đồ luồng Tensor chi tiết (`BiGRUAttentionClassifier`)
+Giữ nguyên `SubwordBPETokenizer` của `v0.2.0` (0 thư viện ngoài, 0 token đặc biệt mới), thay đệ quy `BiGRU` tuần tự bằng **2 tầng Pre-LN Transformer Encoder** song song kết hợp **Masked Dual Pooling** (`Max ⊕ Mean → Linear`).
 
 ```mermaid
 flowchart TD
-  subgraph S1 ["1. Subword BPE Tokenization (tagger_infer/bpe.py)"]
-    IN["Chunk đầu vào<br/>title + ' | ' + section_path + '\n' + text"] --> NORM["normalize_text()<br/>• Unicode NFC + lowercase<br/>• Bảng Markdown '|---|' (1 hoặc nhiều cột) → &lt;table&gt;<br/>• Chữ số → &lt;num&gt;"]
-    NORM --> BPE["SubwordBPETokenizer.encode_batch_padded()<br/>• Ghim cố định: &lt;pad&gt;=0, &lt;unk&gt;=1, &lt;num&gt;=2, &lt;table&gt;=3<br/>• Tách từ hiếm/thuật ngữ thành subword (OOV ≈ 0%)<br/>• input_ids: [B, L] (L ≤ 320) & lengths: [B]"]
+  subgraph S1 ["1. Subword BPE Tokenizer (dùng lại của v0.2)"]
+    IN["Chunk Input<br/>title + ' | ' + section_path + '\n' + text"] --> BPE["SubwordBPETokenizer (V=12000, L ≤ 320)<br/>input_ids: [B, L] & valid_mask: [B, L]"]
   end
 
-  subgraph S2 ["2. Embedding & Packed 2-Layer Bidirectional GRU"]
-    BPE --> EMB["nn.Embedding(V≈12000, D=160, padding_idx=0)<br/>+ Dropout(0.15) × valid_mask → [B, L, 160]"]
-    EMB --> PACK["pack_padded_sequence(lengths, enforce_sorted=False)<br/>Loại bỏ hoàn toàn bước thời gian &lt;pad&gt; khỏi phép đệ quy"]
-    PACK --> GRU["2-Layer Bidirectional GRU<br/>hidden_size=160 mỗi chiều (rnn_dropout=0.20)"]
-    GRU --> UNPACK["pad_packed_sequence() → H<br/>Ngữ cảnh hai chiều: [B, L_max, 320]"]
+  subgraph S2 ["2. Token + Positional Embedding (D = 128)"]
+    BPE --> TOK["Token Embedding<br/>nn.Embedding(V, 128, padding_idx=0)"]
+    BPE --> POS["Positional Embedding<br/>nn.Embedding(512, 128)"]
+    TOK & POS --> EMB["LayerNorm(Tok + Pos) → Dropout(0.15) × valid_mask<br/>Tensor: [B, L, 128]"]
   end
 
-  subgraph S3 ["3. Masked Triple Pooling (Multi-Head Attention ⊕ Max ⊕ Mean)"]
-    UNPACK --> ATTN["Multi-Head Additive Attention (K=4 heads)<br/>scores = V · tanh(W · H) ∈ [B, 4, L_max]<br/>α = softmax(scores.masked_fill(~mask, -1e4))<br/>Linear(4×320 → 320) → [B, 320]"]
-    UNPACK --> MAXP["MaskedMaxPool(H, mask)<br/>Bắt tín hiệu cụm từ quyết định → [B, 320]"]
-    UNPACK --> MEANP["MaskedMeanPool(H, mask)<br/>Bắt mật độ chủ đề toàn đoạn → [B, 320]"]
-    ATTN & MAXP & MEANP --> CAT["Concat 3 nguồn đặc trưng → [B, 960]"]
+  subgraph S3 ["3. 2 Tầng Pre-LN Transformer Encoder Chuẩn"]
+    EMB --> ENC["Lặp 2 tầng giống hệt nhau:<br/>1) Multi-Head Self-Attention (4 heads × 32 dim)<br/>   scores = (Q · K^T) / √32 (che &lt;pad&gt; bằng -1e4)<br/>   X = X + Dropout(W_o · Softmax(scores) · V)<br/>2) Feed-Forward Network (128 → 256 → 128, GELU)<br/>   X = (X + Dropout(FFN(LayerNorm(X)))) × valid_mask<br/>Output H: [B, L, 128]"]
   end
 
-  subgraph S4 ["4. Bottleneck MLP Multi-Label Head"]
-    CAT --> MLP["LayerNorm(960) → Dropout(0.30) → Linear(960 → 320) → GELU<br/>→ Dropout(0.20) → Linear(320 → 14)<br/>Raw Logits z: [B, 14]"]
+  subgraph S4 ["4. Masked Dual Pooling & Linear Head (giống v0.1)"]
+    ENC --> MAXP["MaskedMaxPool(H)<br/>[B, 128]"]
+    ENC --> MEANP["MaskedMeanPool(H)<br/>[B, 128]"]
+    MAXP & MEANP --> HEAD["Concat [B, 256] → LayerNorm(256) → Dropout(0.25) → Linear(256 → 14)<br/>Raw Logits z: [B, 14]"]
   end
 
-  subgraph S5 ["5. Asymmetric Loss (Train) vs Calibrated Thresholds (Inference)"]
-    MLP -->|"Training (v0.2)"| ASL["AsymmetricLoss (γ_pos=1, γ_neg=2, clip=0.05)<br/>• Tắt hoàn toàn mẫu âm dễ (p &lt; 0.05)<br/>• Giữ phân phối xác suất sắc nét cho bộ 14 nhãn"]
-    MLP -->|"Inference (tagger-infer)"| SIG["p_c = σ(z_c) ≥ τ_c (thresholds.json)"]
+  subgraph S5 ["5. Đầu ra"]
+    HEAD -->|"Training"| ASL["AsymmetricLoss (γ_pos=1, γ_neg=2, clip=0.05)"]
+    HEAD -->|"Inference"| SIG["Sigmoid p_c = σ(z_c) ≥ τ_c (thresholds.json)"]
   end
 ```
 
-### 1.2. Công thức Asymmetric Loss (`ASL`)
+---
 
-Với xác suất $p = \sigma(z)$ và xác suất dịch ngưỡng cho mẫu âm $p_m = \max(p - m, 0)$ ($m = 0.05$, $\gamma_+ = 1$, $\gamma_- = 2$):
+## 2. Kiến trúc `v0.2.0`: `BiGRUAttentionClassifier`
 
-$$\mathcal{L}_{\text{ASL}}(p, y) = -y (1 - p)^{\gamma_+} \log(p) - (1 - y) \, p_m^{\gamma_-} \log(1 - p_m)$$
+```mermaid
+flowchart TD
+  IN["Chunk Input"] --> BPE["SubwordBPETokenizer · [B, L]"]
+  BPE --> EMB["nn.Embedding(12000, 160, pad=0) + Dropout(0.15)"]
+  EMB --> GRU["pack_padded_sequence → 2-Layer BiGRU (160×2) → H [B, L, 320]"]
+  GRU --> POOL["4-Head Attention [B,320] ⊕ MaxPool [B,320] ⊕ MeanPool [B,320]"]
+  POOL --> HEAD["LayerNorm(960) → Linear(960→320) + GELU → Linear(320→14)"]
+```
 
 ---
 
-## 2. Kiến trúc `v0.1.0` (Baseline Tương thích Ngược): `TextCNNClassifier` + `WordVocab`
+## 3. Kiến trúc `v0.1.0`: `TextCNNClassifier`
 
 ```mermaid
 flowchart TD
   IN["Chunk Input"] --> VOC["normalize_text() + WordVocab.encode()<br/>input_ids [B, L] & valid_mask [B, L]"]
-  VOC --> EMB["nn.Embedding(V, 128, padding_idx=0) + Dropout(0.15)<br/>Transpose → [B, 128, L]"]
+  VOC --> EMB["nn.Embedding(V, 128, pad=0) + Dropout(0.15) → [B, 128, L]"]
   EMB --> C["4 nhánh song song Conv1d(128→128, k ∈ {2,3,4,5}) + ReLU"]
-  C --> P["MaskedMaxPool [B,128] ⊕ MaskedMeanPool [B,128] mỗi nhánh<br/>Concat → [B, 1024]"]
+  C --> P["MaskedMaxPool [B,128] ⊕ MaskedMeanPool [B,128] mỗi nhánh → [B, 1024]"]
   P --> HEAD["LayerNorm(1024) → Dropout(0.30) → Linear(1024 → 14)"]
 ```
 
 ---
 
-## 3. Lộ trình tiến hóa kiến trúc qua các Version
+## 4. Lộ trình tiến hóa kiến trúc qua các Version
 
 ```mermaid
 flowchart LR
-  V01["v0.1.0 (Hoàn thành)<br/>WordVocab + TextCNN<br/>BCE + Threshold Tuning"] --> V02["v0.2.0 (Hiện tại)<br/>Subword BPE + BiGRU-Attention<br/>Asymmetric Loss + Multi-Source HF"]
-  V02 --> V03["v0.3.0<br/>Mini Transformer từ đầu<br/>Active Learning + ONNX Runtime"]
-  V03 --> V10["v1.0.0<br/>Fine-tune PhoBERT / XLM-R<br/>Docker + Tích hợp vietsmart-rag"]
+  V01["v0.1.0<br/>WordVocab + TextCNN<br/>Gold Macro-F1: 0.598"] --> V02["v0.2.0<br/>BPE + BiGRU-Attention + ASL<br/>Gold Macro-F1: 0.757"]
+  V02 --> V03["v0.3.0 (Hiện tại)<br/>BPE + Vanilla Mini Transformer<br/>+ sửa LabelMapper"]
+  V03 --> V04["v0.4.0<br/>ONNX Runtime &<br/>Benchmark CPU"]
+  V04 --> V10["v1.0.0<br/>Fine-tune PhoBERT / XLM-R<br/>Docker + Tích hợp vietsmart-rag"]
 ```

@@ -39,24 +39,18 @@ flowchart LR
 
 ---
 
-## 2. Sơ đồ chi tiết kiến trúc Model `v0.2.0` (`BiGRUAttentionClassifier` + `SubwordBPE`)
+## 2. Sơ đồ chi tiết kiến trúc Model `v0.3.0` (Vanilla Mini `TransformerClassifier`)
 
-Chi tiết cả hai kiến trúc (`v0.2.0` `BiGRUAttentionClassifier` và `v0.1.0` `TextCNNClassifier`) xem thêm tại [docs/model_architecture.md](docs/model_architecture.md).
+Chi tiết cả 3 thế hệ kiến trúc (`v0.1.0` `TextCNN`, `v0.2.0` `BiGRU-Attention`, `v0.3.0` `Transformer`) xem thêm tại [docs/model_architecture.md](docs/model_architecture.md).
 
 ```mermaid
 flowchart TD
-  IN["Chunk Input: title + ' | ' + section_path + '\n' + text"] --> BPE["normalize_text() + SubwordBPETokenizer<br/>Ghim &lt;pad&gt;=0, &lt;unk&gt;=1, &lt;num&gt;=2, &lt;table&gt;=3 · input_ids [B, L]"]
-  BPE --> EMB["nn.Embedding(V≈12000, 160, padding_idx=0) + Dropout(0.15)<br/>[B, L, 160]"]
-  EMB --> GRU["Packed 2-Layer Bidirectional GRU (hidden=160×2)<br/>H: [B, L_max, 320] (bất biến tuyệt đối với &lt;pad&gt;)"]
-
-  GRU --> ATTN["Multi-Head Attention Pool (K=4)<br/>[B, 320]"]
-  GRU --> MAXP["MaskedMaxPool<br/>[B, 320]"]
-  GRU --> MEANP["MaskedMeanPool<br/>[B, 320]"]
-
-  ATTN & MAXP & MEANP --> CAT["Concat Triple Pool → [B, 960]"]
-  CAT --> HEAD["LayerNorm(960) → Linear(960→320) + GELU → Linear(320→14)<br/>Raw Logits z: [B, 14]"]
-
-  HEAD -->|"Training (v0.2)"| LOSS["AsymmetricLoss (γ_pos=1, γ_neg=2, clip=0.05)"]
+  IN["Chunk Input: title + ' | ' + section_path + '\n' + text"] --> BPE["SubwordBPETokenizer (dùng lại của v0.2)<br/>input_ids [B, L] & valid_mask [B, L]"]
+  BPE --> EMB["LayerNorm(TokEmb + PosEmb) + Dropout(0.15)<br/>[B, L, 128]"]
+  EMB --> ENC["2 × Pre-LN Transformer Encoder Block<br/>4-Head Self-Attention + GELU FFN (128 → 256 → 128)<br/>H: [B, L, 128] (bất biến với &lt;pad&gt;)"]
+  ENC --> POOL["MaskedMaxPool [B, 128] ⊕ MaskedMeanPool [B, 128]<br/>Concat → [B, 256]"]
+  POOL --> HEAD["LayerNorm(256) → Dropout(0.25) → Linear(256 → 14)<br/>Raw Logits z: [B, 14]"]
+  HEAD -->|"Training (v0.3)"| LOSS["AsymmetricLoss (γ_pos=1, γ_neg=2, clip=0.05)"]
   HEAD -->|"Inference"| PRED["Sigmoid p = σ(z) ≥ τ_c (thresholds.json)"]
 ```
 
@@ -68,8 +62,10 @@ flowchart TD
 vietsmart-chunk-tagger/
 ├── configs/
 │   ├── taxonomy.yaml          # 14 nhãn cố định (8 domain + 6 function)
+│   ├── v0.3.yaml              # Cấu hình v0.3 (BPE + Vanilla Mini Transformer + sửa LabelMapper)
 │   ├── v0.2.yaml              # Cấu hình v0.2 (BPE + BiGRU-Attention + ASL + 3 nguồn HF)
 │   ├── v0.1.yaml              # Cấu hình v0.1 (WordVocab + TextCNN + BCE)
+│   ├── smoke_v0.3.yaml        # Cấu hình chạy thử E2E offline v0.3 trên CPU
 │   ├── smoke_v0.2.yaml        # Cấu hình chạy thử E2E offline v0.2 trên CPU
 │   └── smoke.yaml             # Cấu hình chạy thử E2E offline v0.1 trên CPU
 ├── data/fixtures/             # Dữ liệu mẫu tiếng Việt phục vụ CI & smoke test offline
@@ -175,9 +171,10 @@ uv run pytest -q
 
 ## 7. Lộ trình Phiên bản (Roadmap)
 
-- **`v0.1.0`** *(hoàn thành)*: Baseline E2E hoàn chỉnh, 2 package tách biệt (`tagger-infer` / `tagger-train`), `WordVocab` + `TextCNNClassifier` từ đầu, Colab runner, FastAPI/CLI/SDK, đánh giá trên `rag.db`.
-- **`v0.2.0`** *(hiện tại)*: `SubwordBPETokenizer` thuần Python tự train, kiến trúc `BiGRUAttentionClassifier` (Packed 2-Layer BiGRU + Multi-Head Attention/Max/Mean Triple Pooling), hàm mất mát `AsymmetricLoss` (ASL), dữ liệu đa nguồn HF công khai và bộ Gold Benchmark `eval/rag_gold_v1.jsonl` + CLI `compare-gold`.
-- **`v0.3.0`**: Mini Transformer Encoder từ đầu, active learning bổ sung dữ liệu khó từ `rag.db`, xuất **ONNX Runtime** tối ưu tốc độ CPU.
+- **`v0.1.0`** *(hoàn thành — Gold Macro-F1 `0.598`)*: Baseline E2E, `WordVocab` + `TextCNNClassifier`, FastAPI/CLI/SDK.
+- **`v0.2.0`** *(hoàn thành — Gold Macro-F1 `0.757`)*: `SubwordBPETokenizer`, `BiGRUAttentionClassifier`, `AsymmetricLoss`, 3 nguồn HF công khai, bộ Gold `eval/rag_gold_v1.jsonl` + `compare-gold`.
+- **`v0.3.0`** *(hiện tại)*: Vanilla Mini `TransformerClassifier` 2 tầng (Masked Max+Mean Pool), sửa lỗi `always_domains` cho `phap_luat_hanh_chinh` và lọc phủ định trong `LabelMapper`.
+- **`v0.4.0`**: Xuất **ONNX Runtime** và benchmark tối ưu tốc độ CPU.
 - **`v1.0.0`**: Fine-tune pretrained tiếng Việt (`PhoBERT` / `XLM-R`), đóng gói Docker và tích hợp trực tiếp vào bước ingest của `vietsmart-rag`.
 
 [ci]: https://github.com/QuangMinh03042005/vietsmart-chunk-tagger/actions/workflows/ci.yml

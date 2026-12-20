@@ -99,6 +99,7 @@ def _load_local_jsonl(
                 section_path=section_path,
                 raw_category=str(raw.get("category", "")),
                 default_domain=spec.default_domain,
+                always_domains=spec.always_domains,
             )
         )
         if not labels:
@@ -231,6 +232,7 @@ def _load_huggingface_source(
                 section_path=effective_sec,
                 raw_category=category,
                 default_domain=spec.default_domain,
+                always_domains=spec.always_domains,
                 is_lead_encyclopedic=(spec.is_encyclopedic and c_idx == 0),
             )
             if not labels:
