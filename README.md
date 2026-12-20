@@ -62,6 +62,7 @@ flowchart TD
 vietsmart-chunk-tagger/
 ├── configs/
 │   ├── taxonomy.yaml          # 14 nhãn cố định (8 domain + 6 function)
+│   ├── v0.3.1.yaml            # Controlled Ablation: BiGRU-Attn (v0.2) + Data sạch (v0.3)
 │   ├── v0.3.yaml              # Cấu hình v0.3 (BPE + Vanilla Mini Transformer + sửa LabelMapper)
 │   ├── v0.2.yaml              # Cấu hình v0.2 (BPE + BiGRU-Attention + ASL + 3 nguồn HF)
 │   ├── v0.1.yaml              # Cấu hình v0.1 (WordVocab + TextCNN + BCE)
@@ -171,9 +172,10 @@ uv run pytest -q
 
 ## 7. Lộ trình Phiên bản (Roadmap)
 
-- **`v0.1.0`** *(hoàn thành — Gold Macro-F1 `0.598`)*: Baseline E2E, `WordVocab` + `TextCNNClassifier`, FastAPI/CLI/SDK.
-- **`v0.2.0`** *(hoàn thành — Gold Macro-F1 `0.757`)*: `SubwordBPETokenizer`, `BiGRUAttentionClassifier`, `AsymmetricLoss`, 3 nguồn HF công khai, bộ Gold `eval/rag_gold_v1.jsonl` + `compare-gold`.
-- **`v0.3.0`** *(hiện tại)*: Vanilla Mini `TransformerClassifier` 2 tầng (Masked Max+Mean Pool), sửa lỗi `always_domains` cho `phap_luat_hanh_chinh` và lọc phủ định trong `LabelMapper`.
+- **`v0.1.0`** *(hoàn thành — Gold Macro-F1 `0.598`, Micro-F1 `0.646`)*: Baseline E2E, `WordVocab` + `TextCNNClassifier`, FastAPI/CLI/SDK.
+- **`v0.2.0`** *(hoàn thành — Gold Macro-F1 `0.757`, Micro-F1 `0.732`)*: `SubwordBPETokenizer`, `BiGRUAttentionClassifier`, `AsymmetricLoss`, 3 nguồn HF công khai, bộ Gold `eval/rag_gold_v1.jsonl` + `compare-gold`.
+- **`v0.3.0`** *(hoàn thành — Gold Macro-F1 `0.704`, Micro-F1 `0.792`)*: Vanilla Mini `TransformerClassifier` 2 tầng + sửa lỗi `always_domains` (`phap_luat_hanh_chinh` đạt `0.976`).
+- **`v0.3.1`** *(hiện tại — Controlled Ablation)*: Kết hợp `BiGRUAttentionClassifier` (`v0.2.0`) với dữ liệu sạch (`v0.3.0`) để tách bạch tác động của Dữ liệu và Kiến trúc.
 - **`v0.4.0`**: Xuất **ONNX Runtime** và benchmark tối ưu tốc độ CPU.
 - **`v1.0.0`**: Fine-tune pretrained tiếng Việt (`PhoBERT` / `XLM-R`), đóng gói Docker và tích hợp trực tiếp vào bước ingest của `vietsmart-rag`.
 

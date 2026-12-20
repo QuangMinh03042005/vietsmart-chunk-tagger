@@ -68,8 +68,9 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-  V01["v0.1.0<br/>WordVocab + TextCNN<br/>Gold Macro-F1: 0.598"] --> V02["v0.2.0<br/>BPE + BiGRU-Attention + ASL<br/>Gold Macro-F1: 0.757"]
-  V02 --> V03["v0.3.0 (Hiện tại)<br/>BPE + Vanilla Mini Transformer<br/>+ sửa LabelMapper"]
-  V03 --> V04["v0.4.0<br/>ONNX Runtime &<br/>Benchmark CPU"]
+  V01["v0.1.0<br/>WordVocab + TextCNN<br/>Gold Macro 0.598 · Micro 0.646"] --> V02["v0.2.0<br/>BPE + BiGRU-Attn (data v0.2)<br/>Gold Macro 0.757 · Micro 0.732"]
+  V02 --> V03["v0.3.0<br/>BPE + Mini Transformer (data v0.3)<br/>Gold Macro 0.704 · Micro 0.792"]
+  V03 --> V031["v0.3.1 (Hiện tại - Ablation)<br/>BPE + BiGRU-Attn (data v0.3)<br/>Tách bạch Data vs Model"]
+  V031 --> V04["v0.4.0<br/>ONNX Runtime &<br/>Benchmark CPU"]
   V04 --> V10["v1.0.0<br/>Fine-tune PhoBERT / XLM-R<br/>Docker + Tích hợp vietsmart-rag"]
 ```

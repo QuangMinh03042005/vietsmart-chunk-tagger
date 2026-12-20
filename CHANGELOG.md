@@ -2,6 +2,13 @@
 
 Mọi thay đổi đáng chú ý của dự án `vietsmart-chunk-tagger` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [0.3.1] - 2026-12-20
+
+### Thêm mới
+- Bổ sung cấu hình thực nghiệm kiểm soát biến `configs/v0.3.1.yaml` (Controlled Ablation): giữ nguyên 100% tập dữ liệu `data/processed/v0.3` và `SubwordBPETokenizer` của `v0.3.0`, khôi phục đúng 100% kiến trúc và siêu tham số `BiGRUAttentionClassifier` của `v0.2.0`.
+- Bổ sung bài kiểm thử tự động `src/tagger-train/tests/test_v031_ablation_config.py` khóa chặt điều kiện kiểm soát biến giữa `v0.2.yaml`, `v0.3.yaml` và `v0.3.1.yaml`.
+- Cập nhật `notebooks/colab_train.ipynb` để mặc định chạy `configs/v0.3.1.yaml` và so sánh cả 4 mốc `v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.3.1` trên `eval/rag_gold_v1.jsonl`.
+
 ## [0.3.0] - 2026-12-20
 
 ### Thêm mới

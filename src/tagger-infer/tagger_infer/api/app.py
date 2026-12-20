@@ -41,7 +41,7 @@ def create_app(
     device: str | None = None,
 ) -> FastAPI:
     """Khởi tạo FastAPI app gắn kèm vòng đời nạp ChunkTagger vào app.state."""
-    resolved_dir = Path(artifact_dir or os.environ.get(ENV_ARTIFACT_DIR, "artifacts/v0.3.0"))
+    resolved_dir = Path(artifact_dir or os.environ.get(ENV_ARTIFACT_DIR, "artifacts/v0.3.1"))
     resolved_device = device or os.environ.get(ENV_DEVICE, "auto")
 
     @asynccontextmanager
@@ -53,7 +53,7 @@ def create_app(
     app = FastAPI(
         title="VietSmart Chunk Tagger API",
         description="Microservice gán nhãn đa nhãn bằng PyTorch cho các chunk của vietsmart-rag",
-        version="0.3.0",
+        version="0.3.1",
         lifespan=lifespan,
     )
 

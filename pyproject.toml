@@ -1,6 +1,6 @@
 [project]
 name = "vietsmart-chunk-tagger"
-version = "0.3.0"
+version = "0.3.1"
 description = "Hệ thống Deep Learning gán nhãn đa nhãn cho chunk tiếng Việt của vietsmart-rag"
 requires-python = ">=3.12"
 dependencies = [

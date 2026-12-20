@@ -4,7 +4,7 @@ from tagger_infer.bpe import SubwordBPETokenizer
 from tagger_infer.predictor import ChunkTagger
 from tagger_infer.schemas import ChunkInput, LabelSpec, TagPrediction, TagScore, Taxonomy
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 __all__ = [
     "ChunkInput",
