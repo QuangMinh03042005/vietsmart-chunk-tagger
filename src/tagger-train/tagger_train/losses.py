@@ -45,3 +45,46 @@ class AsymmetricLoss(nn.Module):
             loss = loss * asymmetric_w
 
         return -loss.mean()
+
+
+class MultiLabelDistillationLoss(nn.Module):
+    """Kết hợp Hard Loss (ASL/BCE) và Soft Bernoulli-KD có chia nhiệt độ T ở float32."""
+
+    def __init__(
+        self,
+        hard_criterion: nn.Module,
+        *,
+        alpha: float = 0.6,
+        temperature: float = 2.0,
+    ) -> None:
+        super().__init__()
+        if not 0.0 <= alpha <= 1.0:
+            raise ValueError(f"alpha phải nằm trong [0.0, 1.0] (nhận {alpha}).")
+        if temperature <= 0.0:
+            raise ValueError(f"temperature phải > 0.0 (nhận {temperature}).")
+        self.hard_criterion = hard_criterion
+        self.alpha = alpha
+        self.temperature = temperature
+
+    def forward(
+        self,
+        student_logits: Tensor,
+        targets: Tensor,
+        teacher_logits: Tensor,
+    ) -> Tensor:
+        s_f = student_logits.float()
+        y_f = targets.float()
+        hard = self.hard_criterion(s_f, y_f)
+        if self.alpha <= 0.0:
+            return hard
+
+        t_f = teacher_logits.detach().float()
+        soft_targets = torch.sigmoid(t_f / self.temperature)
+        soft = nn.functional.binary_cross_entropy_with_logits(
+            s_f / self.temperature,
+            soft_targets,
+            reduction="mean",
+        ) * (self.temperature**2)
+        if self.alpha >= 1.0:
+            return soft
+        return (1.0 - self.alpha) * hard + self.alpha * soft

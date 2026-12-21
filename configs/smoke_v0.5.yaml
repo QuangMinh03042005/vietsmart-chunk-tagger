@@ -1,0 +1,59 @@
+version: "0.5.0-smoke"
+taxonomy_path: "configs/taxonomy.yaml"
+processed_dir: "data/processed/smoke_v0.5"
+
+data:
+  max_chunk_chars: 1200
+  min_chunk_chars: 25
+  train_ratio: 0.7
+  val_ratio: 0.15
+  seed: 42
+  table_aug_ratio: 0.15
+  sources:
+    - kind: "local_jsonl"
+      path: "data/fixtures/smoke_chunks.jsonl"
+
+tokenizer:
+  kind: "bpe"
+  max_vocab_size: 600
+  min_freq: 1
+  max_seq_len: 160
+
+model:
+  arch: "bigru_attn"
+  embed_dim: 32
+  hidden_dim: 32
+  num_layers: 2
+  num_heads: 2
+  embed_dropout: 0.10
+  rnn_dropout: 0.10
+  fc_dropout: 0.20
+
+train:
+  loss: "asl"
+  asl_gamma_neg: 2.0
+  asl_gamma_pos: 1.0
+  asl_clip: 0.05
+  epochs: 4
+  warmup_epochs: 1
+  batch_size: 8
+  lr: 0.002
+  weight_decay: 0.005
+  max_grad_norm: 1.0
+  max_pos_weight: 8.0
+  early_stopping_patience: 3
+  num_workers: 0
+  seed: 42
+
+distill:
+  enabled: false
+  teacher_model: "FacebookAI/xlm-roberta-base"
+  teacher_max_length: 128
+  teacher_epochs: 2
+  teacher_batch_size: 4
+  teacher_grad_accum: 1
+  teacher_lr: 0.0001
+  teacher_weight_decay: 0.01
+  alpha: 0.60
+  temperature: 2.0
+  logits_filename: "teacher_logits.npz"

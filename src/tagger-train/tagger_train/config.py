@@ -210,6 +210,45 @@ class TrainSectionConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class DistillSectionConfig:
+    """Cấu hình Teacher–Student Knowledge Distillation cho v0.5.0."""
+
+    enabled: bool = False
+    teacher_model: str = "FacebookAI/xlm-roberta-base"
+    teacher_max_length: int = 384
+    teacher_epochs: int = 4
+    teacher_batch_size: int = 16
+    teacher_grad_accum: int = 2
+    teacher_lr: float = 2e-5
+    teacher_weight_decay: float = 0.01
+    alpha: float = 0.6
+    temperature: float = 2.0
+    logits_filename: str = "teacher_logits.npz"
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> "DistillSectionConfig":
+        alpha = float(raw.get("alpha", 0.6))
+        temperature = float(raw.get("temperature", 2.0))
+        if not 0.0 <= alpha <= 1.0:
+            raise ValueError(f"distill.alpha phải nằm trong [0.0, 1.0] (nhận {alpha}).")
+        if temperature <= 0.0:
+            raise ValueError(f"distill.temperature phải > 0.0 (nhận {temperature}).")
+        return cls(
+            enabled=bool(raw.get("enabled", False)),
+            teacher_model=str(raw.get("teacher_model", "FacebookAI/xlm-roberta-base")),
+            teacher_max_length=int(raw.get("teacher_max_length", 384)),
+            teacher_epochs=int(raw.get("teacher_epochs", 4)),
+            teacher_batch_size=int(raw.get("teacher_batch_size", 16)),
+            teacher_grad_accum=max(1, int(raw.get("teacher_grad_accum", 2))),
+            teacher_lr=float(raw.get("teacher_lr", 2e-5)),
+            teacher_weight_decay=float(raw.get("teacher_weight_decay", 0.01)),
+            alpha=alpha,
+            temperature=temperature,
+            logits_filename=str(raw.get("logits_filename", "teacher_logits.npz")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class PipelineConfig:
     """Toàn bộ cấu hình phiên bản của một lần chạy huấn luyện."""
 
@@ -220,6 +259,7 @@ class PipelineConfig:
     tokenizer: TokenizerConfig
     model: ModelSectionConfig
     train: TrainSectionConfig
+    distill: DistillSectionConfig = DistillSectionConfig()
 
     @classmethod
     def from_yaml(cls, path: Path) -> "PipelineConfig":
@@ -234,4 +274,5 @@ class PipelineConfig:
             tokenizer=TokenizerConfig.from_dict(raw.get("tokenizer", {})),
             model=ModelSectionConfig.from_dict(raw.get("model", {})),
             train=TrainSectionConfig.from_dict(raw.get("train", {})),
+            distill=DistillSectionConfig.from_dict(raw.get("distill", {})),
         )

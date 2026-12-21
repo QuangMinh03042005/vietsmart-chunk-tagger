@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tagger-train"
-version = "0.4.0"
+version = "0.5.0"
 description = "Pipeline chuẩn bị dữ liệu, huấn luyện PyTorch và đánh giá trên vietsmart-rag"
 requires-python = ">=3.12"
 dependencies = [
@@ -17,6 +17,8 @@ dependencies = [
     "onnx>=1.16.0",
     "onnxruntime>=1.18.0",
     "onnxscript>=0.1.0",
+    "transformers>=4.40.0",
+    "safetensors>=0.4.0",
 ]
 
 [project.scripts]

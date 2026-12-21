@@ -2,6 +2,16 @@
 
 Mọi thay đổi đáng chú ý của dự án `vietsmart-chunk-tagger` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [0.5.0] - 2026-12-21
+
+### Thêm mới
+- **2-Stage Teacher–Student Multi-Label Knowledge Distillation**:
+  - Stage 1 (`tagger_train/teacher.py`, CLI `tagger-train train-teacher`): Fine-tune Pretrained Encoder (`FacebookAI/xlm-roberta-base` + Masked Mean Pooling + `AsymmetricLoss`, hỗ trợ AMP FP16 và gradient accumulation), chấm điểm đối sánh chỉ đọc của Teacher trên `eval/rag_gold_v1.jsonl`, xuất soft logits `teacher_logits.npz` (~700 KB) căn chỉnh 1-1 theo `chunk_id` và tự động giải phóng VRAM trước Stage 2.
+  - Stage 2 (`MultiLabelDistillationLoss` trong `losses.py`, CLI `tagger-train distill`): Chưng cất tri thức mềm phân phối Bernoulli có chia nhiệt độ (`(1 - α)·ASL + α·T²·BCE(z_s/T, σ(z_t/T))` với `α = 0.6, T = 2.0`) xuống Student `BiGRUAttentionClassifier` và tự động xuất `model.onnx` + `model.int8.onnx`.
+  - Giữ **0 thư viện Hugging Face trong `tagger-infer`**: Student artifact giữ nguyên dung lượng ~`11.0 MB` (INT8) và tốc độ suy luận CPU ~`12.9 ms/chunk` (`batch=1`).
+- Bổ sung cấu hình `configs/v0.5.yaml` (sửa `default_domain: "xa_hoi_tong_hop"` cho nguồn `wikimedia/wikipedia` để khắc phục thiếu nhãn miền ở các bài bách khoa phổ thông), `configs/smoke_v0.5.yaml` và bộ kiểm thử offline 100% `src/tagger-train/tests/test_distillation.py`.
+- Cập nhật `notebooks/colab_train.ipynb`, `README.md` và `docs/model_architecture.md` cho quy trình chưng cất `v0.5.0`.
+
 ## [0.4.0] - 2026-12-21
 
 ### Thêm mới

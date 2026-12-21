@@ -1,10 +1,31 @@
-# Kiến trúc Model Chi tiết — `vietsmart-chunk-tagger` (`v0.1.0` → `v0.3.0`)
+# Kiến trúc Model Chi tiết — `vietsmart-chunk-tagger` (`v0.1.0` → `v0.5.0`)
 
-Tài liệu này mô tả chi tiết luồng biến đổi tensor của 3 thế hệ kiến trúc tự xây dựng bằng PyTorch trong `src/tagger-infer/tagger_infer/models/`.
+Tài liệu này mô tả chi tiết luồng biến đổi tensor của các thế hệ kiến trúc trong `src/tagger-infer/tagger_infer/models/` cùng quy trình **Teacher–Student Knowledge Distillation (`v0.5.0`)** và **ONNX Runtime CPU (`v0.4.0`)**.
 
 ---
 
-## 1. Kiến trúc `v0.3.0` (Mới nhất): Vanilla Mini `TransformerClassifier`
+## 0. Kiến trúc `v0.5.0` (Mới nhất): 2-Stage Multi-Label Knowledge Distillation
+
+Giữ nguyên 100% Student **`BiGRUAttentionClassifier` (~3.4M params, 0 thư viện Hugging Face trong `tagger-infer`)**, nhưng nâng cấp chất lượng ngữ nghĩa bằng cách chưng cất soft logits từ Teacher **`FacebookAI/xlm-roberta-base` (~278M params)** fine-tune trên Google Colab T4:
+
+```mermaid
+flowchart TD
+  TXT["Chunk Input: title + ' | ' + section_path + '\n' + text"] --> TOK_T["Stage 1 (Colab GPU): AutoTokenizer XLM-R (L ≤ 384)"]
+  TXT --> TOK_S["Stage 2 & Production: SubwordBPETokenizer (V=12000, L ≤ 320)"]
+
+  TOK_T --> TCHR["XLM-RoBERTa-base (12 layers, d=768)<br/>→ Masked Mean Pool → LayerNorm → Linear(768 → 14)"]
+  TCHR --> CACHE[("Offline Cache: teacher_logits.npz<br/>z_t ∈ ℝ^[B, 14] (giải phóng 100% VRAM Teacher)")]
+
+  TOK_S --> STU["BiGRUAttentionClassifier (~3.4M params)<br/>2-Layer BiGRU + (4-Head Attn ⊕ Max ⊕ Mean) → GELU MLP → z_s ∈ ℝ^[B, 14]"]
+
+  CACHE --> KD["MultiLabelDistillationLoss (α=0.6, T=2.0)<br/>L = (1-α)·ASL(z_s, y) + α·T²·BCEWithLogits(z_s/T, σ(z_t/T))"]
+  STU -->|"Training"| KD
+  STU -->|"Export v0.4+"| ONNX["model.onnx (FP32, 12.9ms bs=1) & model.int8.onnx (11.0MB)"]
+```
+
+---
+
+## 1. Kiến trúc `v0.3.0`: Vanilla Mini `TransformerClassifier`
 
 Giữ nguyên `SubwordBPETokenizer` của `v0.2.0` (0 thư viện ngoài, 0 token đặc biệt mới), thay đệ quy `BiGRU` tuần tự bằng **2 tầng Pre-LN Transformer Encoder** song song kết hợp **Masked Dual Pooling** (`Max ⊕ Mean → Linear`).
 
@@ -70,7 +91,8 @@ flowchart TD
 flowchart LR
   V01["v0.1.0<br/>WordVocab + TextCNN<br/>Gold Macro 0.598 · Micro 0.646"] --> V02["v0.2.0<br/>BPE + BiGRU-Attn (data v0.2)<br/>Gold Macro 0.757 · Micro 0.732"]
   V02 --> V03["v0.3.0<br/>BPE + Mini Transformer (data v0.3)<br/>Gold Macro 0.704 · Micro 0.792"]
-  V03 --> V031["v0.3.1 (Hiện tại - Ablation)<br/>BPE + BiGRU-Attn (data v0.3)<br/>Tách bạch Data vs Model"]
-  V031 --> V04["v0.4.0<br/>ONNX Runtime &<br/>Benchmark CPU"]
-  V04 --> V10["v1.0.0<br/>Fine-tune PhoBERT / XLM-R<br/>Docker + Tích hợp vietsmart-rag"]
+  V03 --> V031["v0.3.1 (Ablation)<br/>BPE + BiGRU-Attn (data v0.3)<br/>Gold Macro 0.767 · Micro 0.812"]
+  V031 --> V04["v0.4.0<br/>ONNX Runtime & INT8<br/>12.9ms CPU (4.0× bs=1)"]
+  V04 --> V05["v0.5.0 (Hiện tại)<br/>Knowledge Distillation<br/>XLM-R Teacher → BiGRU Student"]
+  V05 --> V10["v1.0.0<br/>Docker Microservice &<br/>Tích hợp vietsmart-rag"]
 ```

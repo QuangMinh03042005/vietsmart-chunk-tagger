@@ -62,6 +62,7 @@ flowchart TD
 vietsmart-chunk-tagger/
 ├── configs/
 │   ├── taxonomy.yaml          # 14 nhãn cố định (8 domain + 6 function)
+│   ├── v0.5.yaml              # Knowledge Distillation: XLM-R Teacher -> BiGRU-Attn Student
 │   ├── v0.3.1.yaml            # Controlled Ablation: BiGRU-Attn (v0.2) + Data sạch (v0.3)
 │   ├── v0.3.yaml              # Cấu hình v0.3 (BPE + Vanilla Mini Transformer + sửa LabelMapper)
 │   ├── v0.2.yaml              # Cấu hình v0.2 (BPE + BiGRU-Attention + ASL + 3 nguồn HF)
@@ -164,12 +165,14 @@ uv run tagger-train export-rag-sample `
 
 ---
 
-## 5. Quy trình Huấn luyện trên Google Colab
+## 5. Quy trình Huấn luyện & Chưng cất Tri thức trên Google Colab (`v0.5.0`)
 
-1. Push code lên GitHub (hoặc tag phiên bản, ví dụ `v0.1.0`).
+1. Push code lên GitHub (hoặc tag phiên bản `v0.5.0`).
 2. Mở `notebooks/colab_train.ipynb` trên Google Colab (chọn Runtime **T4 GPU**).
-3. Chạy 5 cell với `configs/v0.2.yaml` để tải 3 nguồn Hugging Face công khai (`undertheseanlp/UTS_VLC` + `wikimedia/wikipedia` `20231101.vi` + `NamSyntax/vietnamese-news-classification`), huấn luyện `BiGRUAttentionClassifier` với `AsymmetricLoss` và lưu `artifacts/v0.2.0/` vào Google Drive.
-4. Tải thư mục `artifacts/v0.2.0/` về máy local để so sánh bằng `tagger-train compare-gold` hoặc chạy `tagger-api`.
+3. Chạy 5 cell với `configs/v0.5.yaml`:
+   - `tagger-train prepare-data`: tải 3 nguồn Hugging Face công khai (`UTS_VLC` + `wikimedia/wikipedia` `20231101.vi` + `NamSyntax/vietnamese-news-classification`).
+   - `tagger-train distill`: fine-tune Teacher `FacebookAI/xlm-roberta-base` → trích xuất soft logits `teacher_logits.npz` → chưng cất xuống Student `BiGRUAttentionClassifier` (`α=0.6, T=2.0`) → xuất tự động `model.onnx` & `model.int8.onnx` vào Google Drive (`artifacts/v0.5.0/`).
+4. Tải thư mục `artifacts/v0.5.0/` về máy local để so sánh bằng `tagger-train compare-gold`, đo `tagger-train benchmark` hoặc chạy `tagger-api`.
 
 ---
 
@@ -190,8 +193,9 @@ uv run pytest -q
 - **`v0.2.0`** *(hoàn thành — Gold Macro-F1 `0.757`, Micro-F1 `0.732`)*: `SubwordBPETokenizer`, `BiGRUAttentionClassifier`, `AsymmetricLoss`, 3 nguồn HF công khai, bộ Gold `eval/rag_gold_v1.jsonl` + `compare-gold`.
 - **`v0.3.0`** *(hoàn thành — Gold Macro-F1 `0.704`, Micro-F1 `0.792`)*: Vanilla Mini `TransformerClassifier` 2 tầng + sửa lỗi `always_domains` (`phap_luat_hanh_chinh` đạt `0.976`).
 - **`v0.3.1`** *(hoàn thành — Champion: Gold Macro-F1 `0.7665`, Micro-F1 `0.8123`)*: Controlled Ablation kết hợp `BiGRUAttentionClassifier` (`v0.2.0`) với dữ liệu sạch (`v0.3.0`).
-- **`v0.4.0`** *(hiện tại — Production CPU)*: Xuất **ONNX Runtime** (`model.onnx` FP32 + `model.int8.onnx` INT8), đa backend suy luận trong `tagger-infer` (`auto | torch | onnx | onnx-int8`) và CPU benchmark (`4.0×` speedup ở `batch=1`).
-- **`v1.0.0`**: Fine-tune pretrained tiếng Việt (`PhoBERT` / `XLM-R`), đóng gói Docker và tích hợp trực tiếp vào bước ingest của `vietsmart-rag`.
+- **`v0.4.0`** *(hoàn thành — Production CPU)*: Xuất **ONNX Runtime** (`model.onnx` FP32 + `model.int8.onnx` INT8), đa backend suy luận trong `tagger-infer` (`auto | torch | onnx | onnx-int8`) và CPU benchmark (`4.0×` speedup ở `batch=1`).
+- **`v0.5.0`** *(hiện tại — Knowledge Distillation)*: Fine-tune Teacher **`FacebookAI/xlm-roberta-base`** trên Colab T4 và chưng cất soft logits xuống Student **`BiGRUAttentionClassifier`** (giữ `tagger-infer` 11 MB INT8, `12.9 ms` CPU, 0 thư viện HF khi serve).
+- **`v1.0.0`**: Đóng gói Docker microservice và tích hợp trực tiếp vào bước ingest / bộ lọc tìm kiếm của `vietsmart-rag`.
 
 [ci]: https://github.com/QuangMinh03042005/vietsmart-chunk-tagger/actions/workflows/ci.yml
 [license]: LICENSE

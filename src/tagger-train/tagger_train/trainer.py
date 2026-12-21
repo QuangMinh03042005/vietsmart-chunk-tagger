@@ -25,8 +25,10 @@ from tagger_train.config import PipelineConfig
 from tagger_train.data.records import LabeledChunk, read_jsonl
 from tagger_train.data.split import prepare_dataset
 from tagger_train.dataset import BatchTensors, ChunkMultiLabelDataset, build_collate_fn
-from tagger_train.losses import AsymmetricLoss
+from tagger_train.losses import AsymmetricLoss, MultiLabelDistillationLoss
 from tagger_train.metrics import EvalMetrics, evaluate_predictions, tune_thresholds
+from tagger_train.onnx_export import export_artifact_to_onnx
+from tagger_train.teacher import load_cached_teacher_logits, train_teacher_and_cache_logits
 
 logger = logging.getLogger(__name__)
 
@@ -154,14 +156,37 @@ def run_training(
     *,
     output_dir: Path,
     device_name: str = "auto",
+    gold_jsonl: Path | None = None,
+    force_distill: bool = False,
 ) -> dict[str, Any]:
-    """Chạy toàn bộ chu trình huấn luyện PyTorch -> tinh chỉnh ngưỡng -> xuất artifact."""
+    """Chạy toàn bộ chu trình huấn luyện PyTorch (chuẩn hoặc KD) -> tune ngưỡng -> xuất artifact."""
     set_global_seed(config.train.seed)
     device = resolve_device(device_name)
     use_amp = device.type == "cuda"
+    use_kd = config.distill.enabled or force_distill
 
     taxonomy = Taxonomy.from_yaml(config.taxonomy_path)
     train_recs, val_recs, test_recs = _ensure_splits_exist(config)
+
+    teacher_logits: NDArray[np.float32] | None = None
+    teacher_report: dict[str, Any] | None = None
+    if use_kd:
+        logits_path = config.processed_dir / config.distill.logits_filename
+        report_path = config.processed_dir / "teacher_report.json"
+        if not logits_path.is_file():
+            logger.info("Chưa có cache Teacher logits tại %s, chạy Stage 1 Teacher...", logits_path)
+            teacher_report = train_teacher_and_cache_logits(
+                config,
+                device_name=device_name,
+                gold_jsonl=gold_jsonl,
+            )
+        elif report_path.is_file():
+            teacher_report = json.loads(report_path.read_text(encoding="utf-8"))
+        teacher_logits = load_cached_teacher_logits(
+            logits_path,
+            train_recs,
+            num_labels=taxonomy.num_labels,
+        )
 
     train_texts = [
         format_chunk_input(r.text, title=r.title, section_path=r.section_path) for r in train_recs
@@ -170,7 +195,7 @@ def run_training(
 
     collate_fn = build_collate_fn(vocab, min_len=config.model.min_seq_len())
     train_loader: DataLoader[BatchTensors] = DataLoader(
-        ChunkMultiLabelDataset(train_recs, taxonomy),  # type: ignore[arg-type]
+        ChunkMultiLabelDataset(train_recs, taxonomy, teacher_logits=teacher_logits),  # type: ignore[arg-type]
         batch_size=config.train.batch_size,
         shuffle=True,
         num_workers=config.train.num_workers,
@@ -197,6 +222,15 @@ def run_training(
     )
     model = build_model(model_cfg_dict).to(device)
     criterion = _build_criterion(config, train_recs, taxonomy, device)
+    kd_criterion = (
+        MultiLabelDistillationLoss(
+            criterion,
+            alpha=config.distill.alpha,
+            temperature=config.distill.temperature,
+        )
+        if use_kd
+        else None
+    )
 
     optimizer = torch.optim.AdamW(
         model.parameters(),
@@ -226,7 +260,10 @@ def run_training(
             optimizer.zero_grad(set_to_none=True)
             with torch.amp.autocast(device_type=device.type, enabled=use_amp):
                 logits = model(x)
-                loss = criterion(logits, y)
+                if kd_criterion is not None and batch.teacher_logits is not None:
+                    loss = kd_criterion(logits, y, batch.teacher_logits.to(device))
+                else:
+                    loss = criterion(logits, y)
             scaler.scale(loss).backward()
             scaler.unscale_(optimizer)
             nn.utils.clip_grad_norm_(model.parameters(), config.train.max_grad_norm)
@@ -295,19 +332,27 @@ def run_training(
         taxonomy.label_ids,
     )
 
+    dataset_summary: dict[str, Any] = {
+        "train_chunks": len(train_recs),
+        "val_chunks": len(val_recs),
+        "test_chunks": len(test_recs),
+        "vocab_size": vocab.size,
+        "tokenizer_kind": vocab.kind,
+        "loss": f"{config.train.loss}+kd" if use_kd else config.train.loss,
+    }
+    if use_kd:
+        dataset_summary["distillation"] = {
+            "teacher_model": config.distill.teacher_model,
+            "alpha": config.distill.alpha,
+            "temperature": config.distill.temperature,
+        }
+
     metadata = ArtifactMetadata(
         model_version=config.version,
         arch=config.model.arch,
         trained_at=datetime.now(UTC).isoformat(),
         git_sha=_detect_git_sha(),
-        dataset_summary={
-            "train_chunks": len(train_recs),
-            "val_chunks": len(val_recs),
-            "test_chunks": len(test_recs),
-            "vocab_size": vocab.size,
-            "tokenizer_kind": vocab.kind,
-            "loss": config.train.loss,
-        },
+        dataset_summary=dataset_summary,
         val_metrics=calibrated_val.summary_dict(),
         test_metrics=test_metrics.summary_dict(),
     )
@@ -321,13 +366,37 @@ def run_training(
         thresholds=tuned_thresholds,
         metadata=metadata,
     )
+    if teacher_report is not None:
+        (output_dir / "teacher_report.json").write_text(
+            json.dumps(teacher_report, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
     report: dict[str, Any] = {
         "artifact_dir": str(output_dir),
         "device": str(device),
         "arch": config.model.arch,
         "tokenizer_kind": vocab.kind,
         "vocab_size": vocab.size,
-        "loss": config.train.loss,
+        "loss": f"{config.train.loss}+kd" if use_kd else config.train.loss,
+        "distillation": (
+            {
+                "enabled": True,
+                "teacher_model": config.distill.teacher_model,
+                "alpha": config.distill.alpha,
+                "temperature": config.distill.temperature,
+                "teacher_val_metrics": teacher_report.get("val_metrics")
+                if teacher_report
+                else None,
+                "teacher_test_metrics": teacher_report.get("test_metrics")
+                if teacher_report
+                else None,
+                "teacher_gold_evaluation": teacher_report.get("gold_evaluation")
+                if teacher_report
+                else None,
+            }
+            if use_kd
+            else {"enabled": False}
+        ),
         "val_metrics": calibrated_val.summary_dict(),
         "test_metrics": test_metrics.summary_dict(),
         "test_per_label_f1": test_metrics.per_label_f1,
@@ -339,3 +408,37 @@ def run_training(
         encoding="utf-8",
     )
     return report
+
+
+def run_distillation_pipeline(
+    config: PipelineConfig,
+    *,
+    output_dir: Path,
+    device_name: str = "auto",
+    gold_jsonl: Path | None = None,
+    export_onnx: bool = True,
+    retrain_teacher: bool = False,
+) -> dict[str, Any]:
+    """Điều phối trọn gói Stage 1 (Teacher) -> Stage 2 (Student KD) -> ONNX FP32 & INT8."""
+    logits_path = config.processed_dir / config.distill.logits_filename
+    if retrain_teacher or not logits_path.is_file():
+        train_teacher_and_cache_logits(
+            config,
+            device_name=device_name,
+            gold_jsonl=gold_jsonl,
+        )
+    train_report = run_training(
+        config,
+        output_dir=output_dir,
+        device_name=device_name,
+        gold_jsonl=gold_jsonl,
+        force_distill=True,
+    )
+    if export_onnx:
+        onnx_report = export_artifact_to_onnx(output_dir, quantize_int8=True)
+        train_report["onnx_export"] = onnx_report
+        (output_dir / "training_report.json").write_text(
+            json.dumps(train_report, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    return train_report

@@ -15,7 +15,8 @@ from tagger_train.rag_eval import (
     evaluate_on_rag_db,
     export_rag_sample_for_labeling,
 )
-from tagger_train.trainer import run_training
+from tagger_train.teacher import train_teacher_and_cache_logits
+from tagger_train.trainer import run_distillation_pipeline, run_training
 
 
 def _setup_logging() -> None:
@@ -170,6 +171,54 @@ def _build_parser() -> argparse.ArgumentParser:
         help="File JSON lưu báo cáo benchmark (tuỳ chọn)",
     )
 
+    p_tchr = sub.add_parser(
+        "train-teacher",
+        help="Stage 1 KD: Fine-tune Pretrained Teacher và xuất soft logits cache",
+    )
+    p_tchr.add_argument("--config", type=Path, required=True, help="Đường dẫn YAML config")
+    p_tchr.add_argument(
+        "--gold",
+        type=Path,
+        default=None,
+        help="File Gold JSONL chỉ đọc để chấm điểm đối sánh Teacher (tuỳ chọn)",
+    )
+    p_tchr.add_argument(
+        "--save-teacher-dir",
+        type=Path,
+        default=None,
+        help="Thư mục lưu checkpoint Teacher (mặc định không lưu để tiết kiệm đĩa)",
+    )
+    p_tchr.add_argument("--device", default="auto", help="Thiết bị: auto | cpu | cuda")
+
+    p_kd = sub.add_parser(
+        "distill",
+        help="Chạy trọn gói Knowledge Distillation (Teacher -> Student BiGRU-Attn -> ONNX INT8)",
+    )
+    p_kd.add_argument("--config", type=Path, required=True, help="Đường dẫn YAML config")
+    p_kd.add_argument(
+        "--output-dir",
+        type=Path,
+        required=True,
+        help="Thư mục xuất Student artifact (VD: artifacts/v0.5.0)",
+    )
+    p_kd.add_argument(
+        "--gold",
+        type=Path,
+        default=None,
+        help="File Gold JSONL chỉ đọc để chấm điểm đối sánh Teacher (tuỳ chọn)",
+    )
+    p_kd.add_argument(
+        "--no-export-onnx",
+        action="store_true",
+        help="Bỏ qua bước tự động xuất model.onnx và model.int8.onnx",
+    )
+    p_kd.add_argument(
+        "--retrain-teacher",
+        action="store_true",
+        help="Buộc fine-tune lại Teacher ngay cả khi đã có teacher_logits.npz",
+    )
+    p_kd.add_argument("--device", default="auto", help="Thiết bị: auto | cpu | cuda")
+
     return parser
 
 
@@ -279,6 +328,44 @@ def main(argv: Sequence[str] | None = None) -> int:
             output_report=args.output_report,
         )
         print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "train-teacher":
+        cfg = PipelineConfig.from_yaml(args.config)
+        report = train_teacher_and_cache_logits(
+            cfg,
+            device_name=args.device,
+            gold_jsonl=args.gold,
+            save_teacher_dir=args.save_teacher_dir,
+        )
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "distill":
+        cfg = PipelineConfig.from_yaml(args.config)
+        report = run_distillation_pipeline(
+            cfg,
+            output_dir=args.output_dir,
+            device_name=args.device,
+            gold_jsonl=args.gold,
+            export_onnx=not args.no_export_onnx,
+            retrain_teacher=args.retrain_teacher,
+        )
+        print(
+            json.dumps(
+                {
+                    "artifact_dir": report["artifact_dir"],
+                    "device": report["device"],
+                    "loss": report["loss"],
+                    "distillation": report.get("distillation"),
+                    "val_metrics": report["val_metrics"],
+                    "test_metrics": report["test_metrics"],
+                    "onnx_export": report.get("onnx_export"),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
         return 0
 
     return 1
