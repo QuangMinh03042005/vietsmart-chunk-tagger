@@ -4,6 +4,7 @@ import copy
 import json
 import logging
 import random
+import shutil
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -158,6 +159,7 @@ def run_training(
     device_name: str = "auto",
     gold_jsonl: Path | None = None,
     force_distill: bool = False,
+    teacher_logits_path: Path | None = None,
 ) -> dict[str, Any]:
     """Chạy toàn bộ chu trình huấn luyện PyTorch (chuẩn hoặc KD) -> tune ngưỡng -> xuất artifact."""
     set_global_seed(config.train.seed)
@@ -170,20 +172,27 @@ def run_training(
 
     teacher_logits: NDArray[np.float32] | None = None
     teacher_report: dict[str, Any] | None = None
+    resolved_logits_path: Path | None = None
     if use_kd:
-        logits_path = config.processed_dir / config.distill.logits_filename
-        report_path = config.processed_dir / "teacher_report.json"
-        if not logits_path.is_file():
-            logger.info("Chưa có cache Teacher logits tại %s, chạy Stage 1 Teacher...", logits_path)
+        resolved_logits_path = teacher_logits_path or (
+            config.processed_dir / config.distill.logits_filename
+        )
+        report_path = resolved_logits_path.parent / "teacher_report.json"
+        if not resolved_logits_path.is_file():
+            logger.info(
+                "Chưa có cache Teacher logits tại %s, chạy Stage 1 Teacher...",
+                resolved_logits_path,
+            )
             teacher_report = train_teacher_and_cache_logits(
                 config,
                 device_name=device_name,
                 gold_jsonl=gold_jsonl,
             )
+            resolved_logits_path = config.processed_dir / config.distill.logits_filename
         elif report_path.is_file():
             teacher_report = json.loads(report_path.read_text(encoding="utf-8"))
         teacher_logits = load_cached_teacher_logits(
-            logits_path,
+            resolved_logits_path,
             train_recs,
             num_labels=taxonomy.num_labels,
         )
@@ -227,6 +236,7 @@ def run_training(
             criterion,
             alpha=config.distill.alpha,
             temperature=config.distill.temperature,
+            scale_by_temp_sq=config.distill.scale_by_temp_sq,
         )
         if use_kd
         else None
@@ -371,6 +381,10 @@ def run_training(
             json.dumps(teacher_report, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
+    if resolved_logits_path is not None and resolved_logits_path.is_file():
+        dst_logits = output_dir / config.distill.logits_filename
+        if resolved_logits_path.resolve() != dst_logits.resolve():
+            shutil.copy2(resolved_logits_path, dst_logits)
     report: dict[str, Any] = {
         "artifact_dir": str(output_dir),
         "device": str(device),
@@ -418,21 +432,24 @@ def run_distillation_pipeline(
     gold_jsonl: Path | None = None,
     export_onnx: bool = True,
     retrain_teacher: bool = False,
+    teacher_logits_path: Path | None = None,
 ) -> dict[str, Any]:
     """Điều phối trọn gói Stage 1 (Teacher) -> Stage 2 (Student KD) -> ONNX FP32 & INT8."""
-    logits_path = config.processed_dir / config.distill.logits_filename
+    logits_path = teacher_logits_path or (config.processed_dir / config.distill.logits_filename)
     if retrain_teacher or not logits_path.is_file():
         train_teacher_and_cache_logits(
             config,
             device_name=device_name,
             gold_jsonl=gold_jsonl,
         )
+        logits_path = config.processed_dir / config.distill.logits_filename
     train_report = run_training(
         config,
         output_dir=output_dir,
         device_name=device_name,
         gold_jsonl=gold_jsonl,
         force_distill=True,
+        teacher_logits_path=logits_path,
     )
     if export_onnx:
         onnx_report = export_artifact_to_onnx(output_dir, quantize_int8=True)

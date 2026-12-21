@@ -217,6 +217,12 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Buộc fine-tune lại Teacher ngay cả khi đã có teacher_logits.npz",
     )
+    p_kd.add_argument(
+        "--teacher-logits",
+        type=Path,
+        default=None,
+        help="Đường dẫn file teacher_logits.npz có sẵn để tái sử dụng nhanh (tuỳ chọn)",
+    )
     p_kd.add_argument("--device", default="auto", help="Thiết bị: auto | cpu | cuda")
 
     return parser
@@ -350,6 +356,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             gold_jsonl=args.gold,
             export_onnx=not args.no_export_onnx,
             retrain_teacher=args.retrain_teacher,
+            teacher_logits_path=args.teacher_logits,
         )
         print(
             json.dumps(

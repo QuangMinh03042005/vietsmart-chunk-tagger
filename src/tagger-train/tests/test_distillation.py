@@ -73,8 +73,23 @@ def test_multilabel_distillation_loss_math_and_gradients() -> None:
     expected_hard = hard_crit(student_logits, targets)
     assert torch.allclose(loss_zero, expected_hard, atol=1e-6)
 
-    # Khi alpha=0.6, T=2.0: loss hữu hạn và truyền gradient bình thường về student_logits
-    kd_mix = MultiLabelDistillationLoss(hard_crit, alpha=0.6, temperature=2.0)
+    # Khi alpha=1.0 và student == teacher, Bernoulli KL Divergence phải bằng 0.0
+    kd_pure = MultiLabelDistillationLoss(
+        hard_crit,
+        alpha=1.0,
+        temperature=1.5,
+        scale_by_temp_sq=False,
+    )
+    loss_same = kd_pure(teacher_logits.clone(), targets, teacher_logits)
+    assert torch.allclose(loss_same, torch.tensor(0.0), atol=1e-5)
+
+    # Khi alpha=0.25, T=1.5: loss hữu hạn và truyền gradient bình thường về student_logits
+    kd_mix = MultiLabelDistillationLoss(
+        hard_crit,
+        alpha=0.25,
+        temperature=1.5,
+        scale_by_temp_sq=False,
+    )
     loss_mix = kd_mix(student_logits, targets, teacher_logits)
     assert torch.isfinite(loss_mix)
     loss_mix.backward()
@@ -190,6 +205,7 @@ distill:
     assert report["loss"] == "asl+kd"
     assert report["distillation"]["enabled"] is True
     assert (processed_dir / "teacher_logits.npz").is_file()
+    assert (artifact_dir / "teacher_logits.npz").is_file()
     assert (artifact_dir / "teacher_report.json").is_file()
     assert (artifact_dir / "model.pt").is_file()
     assert (artifact_dir / "model.onnx").is_file()

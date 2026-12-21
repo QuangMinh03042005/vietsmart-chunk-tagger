@@ -48,14 +48,15 @@ class AsymmetricLoss(nn.Module):
 
 
 class MultiLabelDistillationLoss(nn.Module):
-    """Kết hợp Hard Loss (ASL/BCE) và Soft Bernoulli-KD có chia nhiệt độ T ở float32."""
+    """Kết hợp Hard Loss (ASL/BCE) và Soft Bernoulli-KL Divergence ở float32."""
 
     def __init__(
         self,
         hard_criterion: nn.Module,
         *,
-        alpha: float = 0.6,
-        temperature: float = 2.0,
+        alpha: float = 0.25,
+        temperature: float = 1.5,
+        scale_by_temp_sq: bool = False,
     ) -> None:
         super().__init__()
         if not 0.0 <= alpha <= 1.0:
@@ -65,6 +66,7 @@ class MultiLabelDistillationLoss(nn.Module):
         self.hard_criterion = hard_criterion
         self.alpha = alpha
         self.temperature = temperature
+        self.scale_by_temp_sq = scale_by_temp_sq
 
     def forward(
         self,
@@ -79,12 +81,19 @@ class MultiLabelDistillationLoss(nn.Module):
             return hard
 
         t_f = teacher_logits.detach().float()
-        soft_targets = torch.sigmoid(t_f / self.temperature)
-        soft = nn.functional.binary_cross_entropy_with_logits(
+        p_t = torch.sigmoid(t_f / self.temperature)
+        bce_soft = nn.functional.binary_cross_entropy_with_logits(
             s_f / self.temperature,
-            soft_targets,
+            p_t,
             reduction="mean",
-        ) * (self.temperature**2)
+        )
+        p_t_clamped = p_t.clamp(min=1e-6, max=1.0 - 1e-6)
+        entropy_t = -(
+            p_t_clamped * torch.log(p_t_clamped)
+            + (1.0 - p_t_clamped) * torch.log(1.0 - p_t_clamped)
+        ).mean()
+        kl_div = (bce_soft - entropy_t).clamp(min=0.0)
+        soft = kl_div * (self.temperature**2) if self.scale_by_temp_sq else kl_div
         if self.alpha >= 1.0:
             return soft
         return (1.0 - self.alpha) * hard + self.alpha * soft

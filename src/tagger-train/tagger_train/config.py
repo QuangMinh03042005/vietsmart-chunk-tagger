@@ -221,8 +221,9 @@ class DistillSectionConfig:
     teacher_grad_accum: int = 2
     teacher_lr: float = 2e-5
     teacher_weight_decay: float = 0.01
-    alpha: float = 0.6
-    temperature: float = 2.0
+    alpha: float = 0.25
+    temperature: float = 1.5
+    scale_by_temp_sq: bool = False
     logits_filename: str = "teacher_logits.npz"
 
     @classmethod
@@ -244,6 +245,7 @@ class DistillSectionConfig:
             teacher_weight_decay=float(raw.get("teacher_weight_decay", 0.01)),
             alpha=alpha,
             temperature=temperature,
+            scale_by_temp_sq=bool(raw.get("scale_by_temp_sq", False)),
             logits_filename=str(raw.get("logits_filename", "teacher_logits.npz")),
         )
 

@@ -2,6 +2,13 @@
 
 Mọi thay đổi đáng chú ý của dự án `vietsmart-chunk-tagger` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [0.5.1] - 2026-12-21
+
+### Thay đổi & Cải tiến
+- Chuyển `MultiLabelDistillationLoss` sang **Bernoulli KL Divergence thuần** (`BCE(z_s/T, p_t) - H(p_t)`) với cờ `scale_by_temp_sq: false` để loại bỏ sàn entropy hằng và tránh lệch thang đo ~50:1 với `AsymmetricLoss`.
+- Bổ sung `configs/v0.5.1.yaml` với tỷ lệ chưng cất cân bằng (`alpha = 0.25`, `temperature = 1.5`, `early_stopping_patience = 5`).
+- Tự động sao lưu `teacher_logits.npz` (~700 KB) vào thư mục artifact và thêm cờ `--teacher-logits` cho lệnh `tagger-train distill` để tái sử dụng nhanh cache Teacher mà không cần fine-tune lại XLM-R.
+
 ## [0.5.0] - 2026-12-21
 
 ### Thêm mới
