@@ -42,6 +42,18 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Đường dẫn thư mục artifact (VD: artifacts/v0.1.0)",
     )
     parser.add_argument("--device", default="auto", help="Thiết bị: auto | cpu | cuda")
+    parser.add_argument(
+        "--backend",
+        default="auto",
+        choices=("auto", "torch", "onnx", "onnx-int8"),
+        help="Backend suy luận: auto | torch | onnx | onnx-int8",
+    )
+    parser.add_argument(
+        "--threads",
+        type=int,
+        default=None,
+        help="Số luồng CPU intra-op cho ONNX Runtime (tuỳ chọn)",
+    )
     parser.add_argument("--text", type=str, default=None, help="Nội dung 1 chunk cần gán nhãn")
     parser.add_argument("--title", type=str, default="", help="Tiêu đề tài liệu (tuỳ chọn)")
     parser.add_argument("--section", type=str, default="", help="Đường dẫn mục/Điều (tuỳ chọn)")
@@ -97,7 +109,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.text is None and args.input_jsonl is None:
         raise SystemExit("Cần truyền --text hoặc --input-jsonl.")
 
-    tagger = ChunkTagger.from_artifact(args.artifact, device=args.device)
+    tagger = ChunkTagger.from_artifact(
+        args.artifact,
+        device=args.device,
+        backend=args.backend,
+        num_threads=args.threads,
+    )
     if args.text is not None:
         pred = tagger.predict_one(
             args.text,

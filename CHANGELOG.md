@@ -2,6 +2,19 @@
 
 Mọi thay đổi đáng chú ý của dự án `vietsmart-chunk-tagger` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [0.4.0] - 2026-12-21
+
+### Thêm mới
+- Hỗ trợ đa backend suy luận trong `tagger-infer` (`backend = "auto" | "torch" | "onnx" | "onnx-int8"`): bổ sung `OnnxModelRunner` (`onnx_backend.py`) chạy `ONNX Runtime` trên `CPUExecutionProvider` (không nạp `model.pt` vào RAM khi dùng ONNX), tích hợp cờ `--backend` / `--threads` vào CLI `tagger-infer` và `TAGGER_BACKEND` / `TAGGER_ORT_THREADS` vào FastAPI (`/health` và `/v1/model-info` trả thêm trường `backend`).
+- Thêm optional extra `[onnx]` (`onnxruntime>=1.18.0`, `numpy>=1.26.0`) cho `tagger-infer` để giữ bản cài mặc định gọn nhẹ.
+- Bổ sung module `tagger_train/onnx_export.py` cùng 2 lệnh CLI `tagger-train export-onnx` (xuất `model.onnx` FP32 opset 17 + kiểm chứng parity + lượng tử hóa động `model.int8.onnx`) và `tagger-train benchmark` (đo latency CPU `batch=1/16/64`, dung lượng và Gold F1).
+- Bổ sung kiểm thử `src/tagger-train/tests/test_onnx_export_and_infer.py` bao phủ cả 3 kiến trúc (`textcnn`, `bigru_attn`, `transformer`) và FastAPI endpoint.
+
+### Kết quả Benchmark trên `artifacts/v0.3.1` (`BiGRUAttentionClassifier`, CPU)
+- Parity PyTorch FP32 vs ONNX FP32 đạt `max_abs_diff = 2.4e-6` (trùng khớp 100% `Macro-F1 = 0.7665`, `Micro-F1 = 0.8123`).
+- `ONNX INT8` nén `13.235 MB` → `11.038 MB` (`1.20x`) và giữ nguyên chất lượng (`Macro-F1 = 0.7672`, `Micro-F1 = 0.8134`).
+- `ONNX FP32` tăng tốc **4.0×** ở `batch=1` (realtime API: `51.75 ms` → `12.94 ms/chunk`); PyTorch FP32 nhanh nhất ở `batch=64` (bulk indexing: `6.78 ms/chunk`).
+
 ## [0.3.1] - 2026-12-20
 
 ### Thêm mới

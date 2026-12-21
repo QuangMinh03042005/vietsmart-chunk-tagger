@@ -22,6 +22,8 @@ from tagger_infer.schemas import ChunkInput
 
 ENV_ARTIFACT_DIR = "TAGGER_ARTIFACT_DIR"
 ENV_DEVICE = "TAGGER_DEVICE"
+ENV_BACKEND = "TAGGER_BACKEND"
+ENV_ORT_THREADS = "TAGGER_ORT_THREADS"
 ENV_HOST = "TAGGER_HOST"
 ENV_PORT = "TAGGER_PORT"
 
@@ -39,21 +41,33 @@ def _get_tagger(request: Request) -> ChunkTagger:
 def create_app(
     artifact_dir: Path | str | None = None,
     device: str | None = None,
+    backend: str | None = None,
+    num_threads: int | None = None,
 ) -> FastAPI:
     """Khởi tạo FastAPI app gắn kèm vòng đời nạp ChunkTagger vào app.state."""
     resolved_dir = Path(artifact_dir or os.environ.get(ENV_ARTIFACT_DIR, "artifacts/v0.3.1"))
     resolved_device = device or os.environ.get(ENV_DEVICE, "auto")
+    resolved_backend = backend or os.environ.get(ENV_BACKEND, "auto")
+    env_threads = os.environ.get(ENV_ORT_THREADS)
+    resolved_threads = (
+        num_threads if num_threads is not None else (int(env_threads) if env_threads else None)
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.tagger = ChunkTagger.from_artifact(resolved_dir, device=resolved_device)
+        app.state.tagger = ChunkTagger.from_artifact(
+            resolved_dir,
+            device=resolved_device,
+            backend=resolved_backend,
+            num_threads=resolved_threads,
+        )
         yield
         app.state.tagger = None
 
     app = FastAPI(
         title="VietSmart Chunk Tagger API",
-        description="Microservice gán nhãn đa nhãn bằng PyTorch cho các chunk của vietsmart-rag",
-        version="0.3.1",
+        description="Microservice gán nhãn đa nhãn PyTorch/ONNX cho các chunk của vietsmart-rag",
+        version="0.4.0",
         lifespan=lifespan,
     )
 
@@ -66,12 +80,14 @@ def create_app(
                 model_loaded=False,
                 model_version="none",
                 device="none",
+                backend="none",
             )
         return HealthResponse(
             status="ok",
             model_loaded=True,
             model_version=tagger.metadata.model_version,
             device=tagger.device,
+            backend=tagger.backend,
         )
 
     @app.get("/v1/model-info", response_model=ModelInfoResponse)
@@ -84,6 +100,7 @@ def create_app(
             trained_at=meta.trained_at,
             git_sha=meta.git_sha,
             device=tagger.device,
+            backend=tagger.backend,
             num_labels=tagger.taxonomy.num_labels,
             labels=[
                 LabelInfoOut(

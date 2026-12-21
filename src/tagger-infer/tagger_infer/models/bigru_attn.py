@@ -97,10 +97,9 @@ class BiGRUAttentionClassifier(nn.Module):
     def forward(self, input_ids: Tensor) -> Tensor:
         """Nhận input_ids [B, L] và trả về raw logits [B, num_labels] bất biến với <pad>."""
         valid_mask = input_ids != self.config.pad_id
-        eff_mask = valid_mask.clone()
-        empty_rows = ~eff_mask.any(dim=1)
-        if empty_rows.any():
-            eff_mask[empty_rows, 0] = True
+        empty_rows = ~valid_mask.any(dim=1, keepdim=True)
+        first_col = torch.arange(input_ids.size(1), device=input_ids.device).unsqueeze(0) == 0
+        eff_mask = valid_mask | (empty_rows & first_col)
         lengths = eff_mask.sum(dim=1)
 
         emb = self.embedding(input_ids)  # [B, L, D]

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from tagger_train.config import PipelineConfig
 from tagger_train.data.split import prepare_dataset
+from tagger_train.onnx_export import benchmark_artifact, export_artifact_to_onnx
 from tagger_train.rag_eval import (
     compare_artifacts_on_gold,
     evaluate_on_gold_jsonl,
@@ -119,6 +120,56 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_sample.add_argument("--n-samples", type=int, default=120, help="Số lượng mẫu xuất")
 
+    p_exp = sub.add_parser(
+        "export-onnx",
+        help="Xuất model.pt trong artifact sang ONNX FP32 và Dynamic INT8",
+    )
+    p_exp.add_argument("--artifact", type=Path, required=True, help="Thư mục artifact")
+    p_exp.add_argument(
+        "--no-int8",
+        action="store_true",
+        help="Chỉ xuất model.onnx (FP32), bỏ qua lượng tử hóa INT8",
+    )
+    p_exp.add_argument("--opset", type=int, default=17, help="Phiên bản ONNX opset")
+    p_exp.add_argument(
+        "--no-verify",
+        action="store_true",
+        help="Bỏ qua bước kiểm chứng sai số PyTorch vs ONNX FP32",
+    )
+
+    p_bmk = sub.add_parser(
+        "benchmark",
+        help="Đo tốc độ CPU, dung lượng và F1 giữa PyTorch FP32, ONNX FP32 và ONNX INT8",
+    )
+    p_bmk.add_argument("--artifact", type=Path, required=True, help="Thư mục artifact")
+    p_bmk.add_argument(
+        "--gold",
+        type=Path,
+        default=Path("eval/rag_gold_v1.jsonl"),
+        help="Đường dẫn file Gold JSONL",
+    )
+    p_bmk.add_argument(
+        "--batch-sizes",
+        type=int,
+        nargs="+",
+        default=[1, 16, 64],
+        help="Danh sách batch size cần đo (mặc định: 1 16 64)",
+    )
+    p_bmk.add_argument("--warmup", type=int, default=3, help="Số lượt chạy warmup")
+    p_bmk.add_argument("--repeats", type=int, default=5, help="Số lượt lặp đo latency")
+    p_bmk.add_argument(
+        "--threads",
+        type=int,
+        default=None,
+        help="Số luồng CPU intra-op cho ONNX Runtime (tuỳ chọn)",
+    )
+    p_bmk.add_argument(
+        "--output-report",
+        type=Path,
+        default=None,
+        help="File JSON lưu báo cáo benchmark (tuỳ chọn)",
+    )
+
     return parser
 
 
@@ -205,6 +256,29 @@ def main(argv: Sequence[str] | None = None) -> int:
             n_samples=args.n_samples,
         )
         print(f"Đã xuất {count} chunk mẫu từ rag.db ra {args.out}")
+        return 0
+
+    if args.command == "export-onnx":
+        report = export_artifact_to_onnx(
+            args.artifact,
+            quantize_int8=not args.no_int8,
+            opset=args.opset,
+            verify=not args.no_verify,
+        )
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "benchmark":
+        report = benchmark_artifact(
+            args.artifact,
+            args.gold,
+            batch_sizes=tuple(args.batch_sizes),
+            warmup=args.warmup,
+            repeats=args.repeats,
+            num_threads=args.threads,
+            output_report=args.output_report,
+        )
+        print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
 
     return 1

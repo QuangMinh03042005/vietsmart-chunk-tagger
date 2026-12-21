@@ -67,6 +67,7 @@ class HealthResponse(BaseModel):
     model_loaded: bool
     model_version: str
     device: str
+    backend: str
 
 
 class LabelInfoOut(BaseModel):
@@ -82,6 +83,7 @@ class ModelInfoResponse(BaseModel):
     trained_at: str
     git_sha: str
     device: str
+    backend: str
     num_labels: int
     labels: list[LabelInfoOut]
     val_metrics: dict[str, float]

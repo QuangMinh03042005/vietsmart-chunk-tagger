@@ -9,18 +9,22 @@ import torch
 from torch import nn
 
 from tagger_infer.models.registry import build_model
+from tagger_infer.onnx_backend import OnnxModelRunner, is_onnxruntime_available
 from tagger_infer.schemas import ArtifactMetadata, Taxonomy
 from tagger_infer.tokenizer import TextTokenizer, load_tokenizer
 
 WEIGHTS_FILE = "model.pt"
+ONNX_FILE = "model.onnx"
+ONNX_INT8_FILE = "model.int8.onnx"
 MODEL_CONFIG_FILE = "model_config.json"
 VOCAB_FILE = "vocab.json"
 TAXONOMY_FILE = "taxonomy.json"
 THRESHOLDS_FILE = "thresholds.json"
 METADATA_FILE = "metadata.json"
 
-REQUIRED_FILES = (
-    WEIGHTS_FILE,
+VALID_BACKENDS = ("auto", "torch", "onnx", "onnx-int8")
+
+REQUIRED_CONFIG_FILES = (
     MODEL_CONFIG_FILE,
     VOCAB_FILE,
     TAXONOMY_FILE,
@@ -33,13 +37,15 @@ REQUIRED_FILES = (
 class LoadedArtifact:
     """Trọn bộ tài nguyên đã nạp vào bộ nhớ để phục vụ suy luận."""
 
-    model: nn.Module
+    model: nn.Module | None
     vocab: TextTokenizer
     taxonomy: Taxonomy
     thresholds: tuple[float, ...]
     metadata: ArtifactMetadata
     model_config: dict[str, Any]
     device: torch.device
+    onnx_runner: OnnxModelRunner | None = None
+    backend: str = "torch"
 
 
 def resolve_device(device: str = "auto") -> torch.device:
@@ -47,6 +53,22 @@ def resolve_device(device: str = "auto") -> torch.device:
     if device == "auto":
         return torch.device("cuda" if torch.cuda.is_available() else "cpu")
     return torch.device(device)
+
+
+def resolve_backend(artifact_dir: Path, *, device: torch.device, backend: str = "auto") -> str:
+    """Xác định backend thực tế dựa trên yêu cầu, thiết bị, file ONNX và gói onnxruntime."""
+    if backend not in VALID_BACKENDS:
+        raise ValueError(f"backend không hợp lệ: {backend!r}. Chọn một trong {VALID_BACKENDS}.")
+
+    if backend != "auto":
+        return backend
+
+    if device.type == "cpu" and is_onnxruntime_available():
+        if (artifact_dir / ONNX_INT8_FILE).is_file():
+            return "onnx-int8"
+        if (artifact_dir / ONNX_FILE).is_file():
+            return "onnx"
+    return "torch"
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -86,15 +108,23 @@ def save_artifact(
     return artifact_dir
 
 
-def load_artifact(artifact_dir: Path, device: str = "auto") -> LoadedArtifact:
-    """Nạp artifact bundle an toàn (weights_only=True) và kiểm tra tính toàn vẹn."""
+def load_artifact(
+    artifact_dir: Path,
+    device: str = "auto",
+    *,
+    backend: str = "auto",
+    num_threads: int | None = None,
+) -> LoadedArtifact:
+    """Nạp artifact bundle an toàn theo backend ('auto' | 'torch' | 'onnx' | 'onnx-int8')."""
     if not artifact_dir.is_dir():
         raise FileNotFoundError(f"Không tìm thấy thư mục artifact: {artifact_dir}")
-    missing = [name for name in REQUIRED_FILES if not (artifact_dir / name).is_file()]
+    missing = [name for name in REQUIRED_CONFIG_FILES if not (artifact_dir / name).is_file()]
     if missing:
         raise FileNotFoundError(f"Artifact tại {artifact_dir} thiếu các file bắt buộc: {missing}")
 
     target_device = resolve_device(device)
+    chosen_backend = resolve_backend(artifact_dir, device=target_device, backend=backend)
+
     model_config: dict[str, Any] = json.loads(
         (artifact_dir / MODEL_CONFIG_FILE).read_text(encoding="utf-8")
     )
@@ -115,9 +145,30 @@ def load_artifact(artifact_dir: Path, device: str = "auto") -> LoadedArtifact:
         raise ValueError("Artifact hỏng: vocab_size trong model_config lệch với vocab.json.")
 
     thresholds = tuple(float(raw_thresholds.get(lid, 0.5)) for lid in taxonomy.label_ids)
+
+    if chosen_backend in ("onnx", "onnx-int8"):
+        onnx_name = ONNX_INT8_FILE if chosen_backend == "onnx-int8" else ONNX_FILE
+        onnx_path = artifact_dir / onnx_name
+        runner = OnnxModelRunner(onnx_path, num_threads=num_threads)
+        return LoadedArtifact(
+            model=None,
+            vocab=vocab,
+            taxonomy=taxonomy,
+            thresholds=thresholds,
+            metadata=metadata,
+            model_config=model_config,
+            device=torch.device("cpu"),
+            onnx_runner=runner,
+            backend=chosen_backend,
+        )
+
+    weights_path = artifact_dir / WEIGHTS_FILE
+    if not weights_path.is_file():
+        raise FileNotFoundError(f"Artifact tại {artifact_dir} thiếu file {WEIGHTS_FILE}.")
+
     model = build_model(model_config)
     state_dict = torch.load(
-        artifact_dir / WEIGHTS_FILE,
+        weights_path,
         map_location=target_device,
         weights_only=True,
     )
@@ -133,4 +184,6 @@ def load_artifact(artifact_dir: Path, device: str = "auto") -> LoadedArtifact:
         metadata=metadata,
         model_config=model_config,
         device=target_device,
+        onnx_runner=None,
+        backend="torch",
     )

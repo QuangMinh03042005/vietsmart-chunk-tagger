@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tagger-infer"
-version = "0.3.1"
+version = "0.4.0"
 description = "Package suy luận độc lập (SDK, CLI, FastAPI) cho gán nhãn đa nhãn chunk tiếng Việt"
 requires-python = ">=3.12"
 dependencies = [
@@ -13,6 +13,12 @@ dependencies = [
     "fastapi>=0.110.0",
     "uvicorn[standard]>=0.29.0",
     "pyyaml>=6.0.1",
+]
+
+[project.optional-dependencies]
+onnx = [
+    "onnxruntime>=1.18.0",
+    "numpy>=1.26.0",
 ]
 
 [project.scripts]

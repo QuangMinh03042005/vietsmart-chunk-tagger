@@ -18,8 +18,22 @@ class ChunkTagger:
         self._bundle = bundle
 
     @classmethod
-    def from_artifact(cls, artifact_dir: Path | str, device: str = "auto") -> "ChunkTagger":
-        return cls(load_artifact(Path(artifact_dir), device=device))
+    def from_artifact(
+        cls,
+        artifact_dir: Path | str,
+        device: str = "auto",
+        *,
+        backend: str = "auto",
+        num_threads: int | None = None,
+    ) -> "ChunkTagger":
+        return cls(
+            load_artifact(
+                Path(artifact_dir),
+                device=device,
+                backend=backend,
+                num_threads=num_threads,
+            )
+        )
 
     @property
     def taxonomy(self) -> Taxonomy:
@@ -32,6 +46,10 @@ class ChunkTagger:
     @property
     def device(self) -> str:
         return str(self._bundle.device)
+
+    @property
+    def backend(self) -> str:
+        return self._bundle.backend
 
     @property
     def thresholds(self) -> dict[str, float]:
@@ -79,11 +97,15 @@ class ChunkTagger:
             for item in batch_items
         ]
         padded_ids, _ = self._bundle.vocab.encode_batch_padded(formatted)
-        input_tensor = torch.tensor(padded_ids, dtype=torch.long, device=self._bundle.device)
-
-        with torch.inference_mode():
-            logits = self._bundle.model(input_tensor)
-            probs_matrix = torch.sigmoid(logits).cpu().tolist()
+        if self._bundle.onnx_runner is not None:
+            probs_matrix = self._bundle.onnx_runner.predict_probs(padded_ids)
+        else:
+            if self._bundle.model is None:
+                raise RuntimeError("Không có model PyTorch hoặc ONNX runner được nạp.")
+            input_tensor = torch.tensor(padded_ids, dtype=torch.long, device=self._bundle.device)
+            with torch.inference_mode():
+                logits = self._bundle.model(input_tensor)
+                probs_matrix = torch.sigmoid(logits).cpu().tolist()
 
         elapsed_per_item = ((time.perf_counter() - t0) * 1000.0) / max(1, len(batch_items))
         labels = self._bundle.taxonomy.labels

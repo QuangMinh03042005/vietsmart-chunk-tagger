@@ -98,7 +98,8 @@ Mỗi phiên bản model sau khi train trên Colab xuất ra một thư mục t�
 Yêu cầu: **Python 3.12**, **`uv` ≥ 0.6**.
 
 ```powershell
-uv sync --all-packages --group dev
+# Bản đầy đủ (bao gồm optional extra ONNX Runtime cho CPU production)
+uv sync --all-packages --all-extras --group dev
 ```
 
 ### 4.1. Chạy thử E2E trên CPU Local (Smoke Pipeline)
@@ -118,9 +119,22 @@ uv run tagger-infer `
   --text "Nghiêm cấm các hành vi tấn công hệ thống thông tin và dữ liệu cá nhân."
 
 # Khởi chạy FastAPI service (mặc định http://127.0.0.1:8002, Swagger tại /docs)
-$env:TAGGER_ARTIFACT_DIR="artifacts/smoke-v0.1.0"
+$env:TAGGER_ARTIFACT_DIR="artifacts/v0.3.1"
+$env:TAGGER_BACKEND="onnx" # auto | torch | onnx | onnx-int8
 uv run tagger-api
 ```
+
+### 4.2b. Xuất ONNX Runtime & Benchmark CPU (`v0.4.0`)
+
+```powershell
+# Xuất model.onnx (FP32) + model.int8.onnx (Dynamic INT8) kèm kiểm chứng parity
+uv run tagger-train export-onnx --artifact artifacts/v0.3.1
+
+# Benchmark thực tế PyTorch FP32 vs ONNX FP32 vs ONNX INT8 trên tập Gold Eval
+uv run tagger-train benchmark --artifact artifacts/v0.3.1 --gold eval/rag_gold_v1.jsonl --output-report reports/benchmark_v0_3_1.json
+```
+
+> Khuyến nghị thực đo trên `artifacts/v0.3.1` (CPU): dùng **`--backend onnx`** cho realtime API (`batch=1`, nhanh hơn **4.0×**: `51.75 ms → 12.94 ms/chunk`, sai số logit `2.4e-6`), dùng **`--backend torch`** cho bulk indexing (`batch=64`, `147.4 chunks/sec`).
 
 ### 4.3. Đánh giá trên bộ Gold Benchmark & `rag.db` của `vietsmart-rag`
 
@@ -175,8 +189,8 @@ uv run pytest -q
 - **`v0.1.0`** *(hoàn thành — Gold Macro-F1 `0.598`, Micro-F1 `0.646`)*: Baseline E2E, `WordVocab` + `TextCNNClassifier`, FastAPI/CLI/SDK.
 - **`v0.2.0`** *(hoàn thành — Gold Macro-F1 `0.757`, Micro-F1 `0.732`)*: `SubwordBPETokenizer`, `BiGRUAttentionClassifier`, `AsymmetricLoss`, 3 nguồn HF công khai, bộ Gold `eval/rag_gold_v1.jsonl` + `compare-gold`.
 - **`v0.3.0`** *(hoàn thành — Gold Macro-F1 `0.704`, Micro-F1 `0.792`)*: Vanilla Mini `TransformerClassifier` 2 tầng + sửa lỗi `always_domains` (`phap_luat_hanh_chinh` đạt `0.976`).
-- **`v0.3.1`** *(hiện tại — Controlled Ablation)*: Kết hợp `BiGRUAttentionClassifier` (`v0.2.0`) với dữ liệu sạch (`v0.3.0`) để tách bạch tác động của Dữ liệu và Kiến trúc.
-- **`v0.4.0`**: Xuất **ONNX Runtime** và benchmark tối ưu tốc độ CPU.
+- **`v0.3.1`** *(hoàn thành — Champion: Gold Macro-F1 `0.7665`, Micro-F1 `0.8123`)*: Controlled Ablation kết hợp `BiGRUAttentionClassifier` (`v0.2.0`) với dữ liệu sạch (`v0.3.0`).
+- **`v0.4.0`** *(hiện tại — Production CPU)*: Xuất **ONNX Runtime** (`model.onnx` FP32 + `model.int8.onnx` INT8), đa backend suy luận trong `tagger-infer` (`auto | torch | onnx | onnx-int8`) và CPU benchmark (`4.0×` speedup ở `batch=1`).
 - **`v1.0.0`**: Fine-tune pretrained tiếng Việt (`PhoBERT` / `XLM-R`), đóng gói Docker và tích hợp trực tiếp vào bước ingest của `vietsmart-rag`.
 
 [ci]: https://github.com/QuangMinh03042005/vietsmart-chunk-tagger/actions/workflows/ci.yml
