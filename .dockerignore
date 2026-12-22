@@ -1,0 +1,25 @@
+.git/
+.github/
+.venv/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Chỉ cần src/tagger-infer khi build image production
+src/tagger-train/
+data/
+artifacts/
+reports/
+dist/
+eval/
+notebooks/
+docs/
+configs/
+*.pt
+*.pth
+*.onnx
+*.npz
+*.db
+.env

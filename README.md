@@ -193,9 +193,10 @@ uv run pytest -q
 - **`v0.2.0`** *(hoàn thành — Gold Macro-F1 `0.757`, Micro-F1 `0.732`)*: `SubwordBPETokenizer`, `BiGRUAttentionClassifier`, `AsymmetricLoss`, 3 nguồn HF công khai, bộ Gold `eval/rag_gold_v1.jsonl` + `compare-gold`.
 - **`v0.3.0`** *(hoàn thành — Gold Macro-F1 `0.704`, Micro-F1 `0.792`)*: Vanilla Mini `TransformerClassifier` 2 tầng + sửa lỗi `always_domains` (`phap_luat_hanh_chinh` đạt `0.976`).
 - **`v0.3.1`** *(hoàn thành — Champion: Gold Macro-F1 `0.7665`, Micro-F1 `0.8123`)*: Controlled Ablation kết hợp `BiGRUAttentionClassifier` (`v0.2.0`) với dữ liệu sạch (`v0.3.0`).
-- **`v0.4.0`** *(hoàn thành — Production CPU)*: Xuất **ONNX Runtime** (`model.onnx` FP32 + `model.int8.onnx` INT8), đa backend suy luận trong `tagger-infer` (`auto | torch | onnx | onnx-int8`) và CPU benchmark (`4.0×` speedup ở `batch=1`).
-- **`v0.5.0`** *(hiện tại — Knowledge Distillation)*: Fine-tune Teacher **`FacebookAI/xlm-roberta-base`** trên Colab T4 và chưng cất soft logits xuống Student **`BiGRUAttentionClassifier`** (giữ `tagger-infer` 11 MB INT8, `12.9 ms` CPU, 0 thư viện HF khi serve).
-- **`v1.0.0`**: Đóng gói Docker microservice và tích hợp trực tiếp vào bước ingest / bộ lọc tìm kiếm của `vietsmart-rag`.
+- **`v0.4.0`** *(hoàn thành — Production CPU)*: Xuất **ONNX Runtime** (`model.onnx` FP32 + `model.int8.onnx` INT8), đa backend suy luận trong `tagger-infer` (`auto | torch | onnx | onnx-int8`) và CPU benchmark.
+- **`v0.5.0`** *(hoàn thành — Knowledge Distillation)*: Fine-tune Teacher `FacebookAI/xlm-roberta-base` (278M) → chưng cất xuống Student `BiGRUAttentionClassifier` (3.4M, 11.0 MB INT8).
+- **`v0.5.1`** *(Champion Model)*: Cân bằng Bernoulli KL Divergence (`α=0.25, T=1.5`) — Student **vượt chính Teacher** (`Gold Macro-F1 0.7753`, `mAP 0.8193`, `pdf_text Micro-F1 0.8268`, `onnx-int8` **`11.59 ms` `bs=1` / `5.56 ms` `bs=64`**).
+- **`v1.0.0`** *(hiện tại — Production Release)*: Docker microservice nhẹ (`tagger-infer[onnx]` + PyTorch CPU), API `/v1/taxonomy`, `TaggerHttpClient` thuần stdlib, Model Release Bundle (`.tar.gz` + `SHA256SUMS.txt`), độ phủ **99.77%** trên 5.234 chunks của `rag.db` (`zero_tag_rate = 0.0023`). Xem [docs/integration.md](docs/integration.md).
 
 [ci]: https://github.com/QuangMinh03042005/vietsmart-chunk-tagger/actions/workflows/ci.yml
 [license]: LICENSE

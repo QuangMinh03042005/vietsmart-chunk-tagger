@@ -13,9 +13,11 @@ data/raw/
 data/cache/
 artifacts/
 reports/
+dist/
 *.pt
 *.pth
 *.onnx
+*.npz
 *.db
 
 # OS & Editor

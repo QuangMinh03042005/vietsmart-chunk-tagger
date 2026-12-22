@@ -77,6 +77,20 @@ class LabelInfoOut(BaseModel):
     threshold: float
 
 
+class TaxonomyLabelOut(BaseModel):
+    id: str
+    group: str
+    name_vi: str
+    description: str
+
+
+class TaxonomyResponse(BaseModel):
+    version: str
+    description: str
+    num_labels: int
+    labels: list[TaxonomyLabelOut]
+
+
 class ModelInfoResponse(BaseModel):
     model_version: str
     arch: str

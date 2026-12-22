@@ -1,5 +1,6 @@
 """Ứng dụng FastAPI phục vụ suy luận gán nhãn đa nhãn cho vietsmart-rag."""
 
+import logging
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -7,6 +8,7 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 from tagger_infer.api.schemas import (
     BatchTagRequest,
@@ -16,14 +18,19 @@ from tagger_infer.api.schemas import (
     ModelInfoResponse,
     TagRequest,
     TagResponse,
+    TaxonomyLabelOut,
+    TaxonomyResponse,
 )
 from tagger_infer.predictor import ChunkTagger
 from tagger_infer.schemas import ChunkInput
+
+logger = logging.getLogger(__name__)
 
 ENV_ARTIFACT_DIR = "TAGGER_ARTIFACT_DIR"
 ENV_DEVICE = "TAGGER_DEVICE"
 ENV_BACKEND = "TAGGER_BACKEND"
 ENV_ORT_THREADS = "TAGGER_ORT_THREADS"
+ENV_CORS_ORIGINS = "TAGGER_CORS_ORIGINS"
 ENV_HOST = "TAGGER_HOST"
 ENV_PORT = "TAGGER_PORT"
 
@@ -55,11 +62,20 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.tagger = ChunkTagger.from_artifact(
+        tagger = ChunkTagger.from_artifact(
             resolved_dir,
             device=resolved_device,
             backend=resolved_backend,
             num_threads=resolved_threads,
+        )
+        app.state.tagger = tagger
+        logger.info(
+            "Đã nạp artifact v%s (arch=%s, backend=%s, device=%s, labels=%d)",
+            tagger.metadata.model_version,
+            tagger.metadata.arch,
+            tagger.backend,
+            tagger.device,
+            tagger.taxonomy.num_labels,
         )
         yield
         app.state.tagger = None
@@ -67,9 +83,21 @@ def create_app(
     app = FastAPI(
         title="VietSmart Chunk Tagger API",
         description="Microservice gán nhãn đa nhãn PyTorch/ONNX cho các chunk của vietsmart-rag",
-        version="0.5.1",
+        version="1.0.0",
         lifespan=lifespan,
     )
+
+    cors_raw = os.environ.get(ENV_CORS_ORIGINS, "").strip()
+    if cors_raw:
+        origins = [item.strip() for item in cors_raw.split(",") if item.strip()]
+        if origins:
+            app.add_middleware(
+                CORSMiddleware,
+                allow_origins=origins,
+                allow_credentials=False,
+                allow_methods=["GET", "POST"],
+                allow_headers=["*"],
+            )
 
     @app.get("/health", response_model=HealthResponse)
     def health(request: Request) -> HealthResponse:
@@ -88,6 +116,24 @@ def create_app(
             model_version=tagger.metadata.model_version,
             device=tagger.device,
             backend=tagger.backend,
+        )
+
+    @app.get("/v1/taxonomy", response_model=TaxonomyResponse)
+    def taxonomy_info(tagger: ChunkTagger = Depends(_get_tagger)) -> TaxonomyResponse:
+        tax = tagger.taxonomy
+        return TaxonomyResponse(
+            version=tax.version,
+            description=tax.description,
+            num_labels=tax.num_labels,
+            labels=[
+                TaxonomyLabelOut(
+                    id=spec.id,
+                    group=spec.group,
+                    name_vi=spec.name_vi,
+                    description=spec.description,
+                )
+                for spec in tax.labels
+            ],
         )
 
     @app.get("/v1/model-info", response_model=ModelInfoResponse)

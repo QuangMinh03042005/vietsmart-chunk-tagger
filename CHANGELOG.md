@@ -2,6 +2,19 @@
 
 Mọi thay đổi đáng chú ý của dự án `vietsmart-chunk-tagger` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [1.0.0] - 2026-12-22
+
+### Phát hành Production (Champion: `artifacts/v0.5.1` — `BiGRU-Attn` + Balanced KL Distillation)
+- **Tách rời hoàn toàn để tích hợp đa chế độ (HTTP API & Release Bundle)**:
+  - Bổ sung endpoint `GET /v1/taxonomy`, cấu hình `TAGGER_CORS_ORIGINS` và startup logging trong `tagger-infer` FastAPI (`version="1.0.0"`, artifact mặc định `artifacts/v0.5.1`).
+  - Bổ sung `TaggerHttpClient` thuần stdlib (`src/tagger-infer/tagger_infer/client.py`, 0 dependency ngoài, có retry/backoff) xuất trực tiếp ở `tagger_infer`.
+  - Bổ sung `tagger_train/release.py` và lệnh CLI `tagger-train package-release` đóng gói `.tar.gz` sạch (loại bỏ cache training nặng) kèm `SHA256SUMS.txt` sẵn sàng đăng GitHub Releases.
+- **Đóng gói Docker Production**:
+  - Thêm `Dockerfile` đa tầng (chỉ cài `tagger-infer[onnx]` + PyTorch CPU-only, user non-root `appuser`, `HEALTHCHECK` cổng `8002`), `docker-compose.yml` (mount `./artifacts:/app/artifacts:ro`), `.dockerignore` và `.env.example`.
+- **Tài liệu & CI**:
+  - Thêm `docs/integration.md` hướng dẫn 2 chế độ tiêu thụ tách rời (HTTP API Docker & nhúng SDK + Model Release Bundle).
+  - Cập nhật `.github/workflows/ci.yml` chạy với `--all-extras` để kiểm thử đầy đủ cả backend ONNX.
+
 ## [0.5.1] - 2026-12-21
 
 ### Thay đổi & Cải tiến

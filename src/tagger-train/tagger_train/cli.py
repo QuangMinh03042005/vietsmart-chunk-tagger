@@ -15,6 +15,7 @@ from tagger_train.rag_eval import (
     evaluate_on_rag_db,
     export_rag_sample_for_labeling,
 )
+from tagger_train.release import package_release_bundle
 from tagger_train.teacher import train_teacher_and_cache_logits
 from tagger_train.trainer import run_distillation_pipeline, run_training
 
@@ -225,6 +226,28 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_kd.add_argument("--device", default="auto", help="Thiết bị: auto | cpu | cuda")
 
+    p_rel = sub.add_parser(
+        "package-release",
+        help="Đóng gói artifact inference thành file .tar.gz kèm SHA256SUMS.txt cho Release",
+    )
+    p_rel.add_argument("--artifact", type=Path, required=True, help="Thư mục artifact")
+    p_rel.add_argument(
+        "--out",
+        type=Path,
+        required=True,
+        help="Đường dẫn file .tar.gz đầu ra (VD: dist/vietsmart-chunk-tagger-v1.0.0.tar.gz)",
+    )
+    p_rel.add_argument(
+        "--no-pt",
+        action="store_true",
+        help="Loại bỏ model.pt, chỉ đóng gói file ONNX (nhỏ nhất cho CPU)",
+    )
+    p_rel.add_argument(
+        "--no-onnx",
+        action="store_true",
+        help="Loại bỏ file ONNX, chỉ đóng gói model.pt",
+    )
+
     return parser
 
 
@@ -373,6 +396,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 indent=2,
             )
         )
+        return 0
+
+    if args.command == "package-release":
+        report = package_release_bundle(
+            args.artifact,
+            args.out,
+            include_pt=not args.no_pt,
+            include_onnx=not args.no_onnx,
+        )
+        print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
 
     return 1

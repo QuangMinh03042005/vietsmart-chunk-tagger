@@ -1,0 +1,18 @@
+services:
+  tagger-api:
+    build: .
+    image: vietsmart-chunk-tagger:1.0.0
+    ports:
+      - "${TAGGER_PORT:-8002}:8002"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TAGGER_ARTIFACT_DIR: ${TAGGER_ARTIFACT_DIR:-/app/artifacts/v0.5.1}
+      TAGGER_BACKEND: ${TAGGER_BACKEND:-onnx}
+      TAGGER_DEVICE: ${TAGGER_DEVICE:-cpu}
+      TAGGER_ORT_THREADS: ${TAGGER_ORT_THREADS:-}
+      TAGGER_CORS_ORIGINS: ${TAGGER_CORS_ORIGINS:-}
+    volumes:
+      - ./artifacts:/app/artifacts:ro
+    restart: unless-stopped
