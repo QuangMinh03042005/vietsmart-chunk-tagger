@@ -45,11 +45,30 @@ _ENCYCLOPEDIC_DEF_RE = re.compile(
     r"thiết bị)",
     flags=re.IGNORECASE | re.MULTILINE,
 )
-_NEGATED_SANCTION_RE = re.compile(
-    r"không\s+(?:đang\s+)?(?:trong\s+thời\s+hạn|bị)\s+(?:xử\s+lý\s+kỷ\s+luật|truy\s+cứu\s+"
-    r"trách\s+nhiệm\s+hình\s+sự|xử\s+phạt|thu\s+hồi\s+giấy\s+phép)",
-    flags=re.IGNORECASE,
+_SANCTION_EXCLUSION_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"không\s+(?:đang\s+|chưa\s+từng\s+)?(?:trong\s+thời\s+hạn|bị)\s+(?:xử\s+lý\s+kỷ\s+luật|"
+        r"truy\s+cứu\s+trách\s+nhiệm\s+hình\s+sự|xử\s+phạt|thu\s+hồi\s+giấy\s+phép)",
+        flags=re.IGNORECASE,
+    ),
+    re.compile(
+        r"trừ\s+(?:các\s+)?trường\s+hợp[^.;\n]{0,120}(?:vi\s+phạm\s+pháp\s+luật|"
+        r"xử\s+lý\s+kỷ\s+luật|truy\s+cứu\s+trách\s+nhiệm\s+hình\s+sự|bị\s+xử\s+phạt)",
+        flags=re.IGNORECASE,
+    ),
+    re.compile(
+        r"chưa\s+(?:từng\s+)?bị\s+(?:xử\s+lý\s+kỷ\s+luật|xử\s+phạt|"
+        r"truy\s+cứu\s+trách\s+nhiệm\s+hình\s+sự)",
+        flags=re.IGNORECASE,
+    ),
 )
+
+
+def _strip_sanction_exclusions(text: str) -> str:
+    cleaned = text
+    for pattern in _SANCTION_EXCLUSION_PATTERNS:
+        cleaned = pattern.sub(" ", cleaned)
+    return cleaned
 
 
 def _clean_lower(value: str) -> str:
@@ -84,7 +103,7 @@ class LabelMapper:
         matched: set[str] = {dom for dom in always_domains if dom in self._valid_ids}
         cat_norm = _clean_lower(raw_category)
         full_text = _clean_lower(f"{title} | {section_path}\n{text}")
-        sanction_text = _NEGATED_SANCTION_RE.sub(" ", full_text)
+        sanction_text = _strip_sanction_exclusions(full_text)
         title_lower = _clean_lower(title)
 
         for alias, label_id in _CATEGORY_ALIASES.items():

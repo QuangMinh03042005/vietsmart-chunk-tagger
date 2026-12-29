@@ -2,7 +2,14 @@
 
 Mọi thay đổi đáng chú ý của dự án `vietsmart-chunk-tagger` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-29
+
+### Thêm mới & Cải tiến (Data-Centric AI & Calibration)
+- **Post-hoc Temperature Scaling (`tagger_train/calibration.py`)**: tự động tối ưu nhiệt độ hiệu chuẩn $T_{\text{cal}}$ trên raw logits `val` bằng grid thô + golden-section search, đo `ECE`, `Brier Score`, `NLL` trước/sau và lưu `calibration.json` (tuỳ chọn, tương thích ngược 100% với mọi artifact `v0.1.0`–`v1.0.0`).
+- **Tích hợp Calibration nhẹ vào `tagger-infer`**: hỗ trợ đọc `calibration.json` (mặc định `T = 1.0`, 0 dependency mới) cho cả `torch`, `onnx` và `onnx-int8`.
+- **Bounded Threshold Tuning (`metrics.py`)**: giới hạn biên `[min_threshold=0.25, max_threshold=0.68]` khi dò ngưỡng F1 trên tập `val` bạc để triệt tiêu *threshold shift* (như `quy_dinh_nghia_vu` bị đẩy lên `0.83` ở `v0.5.1`).
+- **Sửa lỗi dữ liệu (`mapper.py`, `configs/v1.1.yaml`)**: mở rộng lọc mệnh đề ngoại trừ/tiêu chuẩn cho `che_tai_xu_phat` và bỏ `default_domain: "xa_hoi_tong_hop"` trên Wikipedia để giảm FP ở khối `html`.
+- **Active Learning CLI (`tagger_train/active_learning.py`, `tagger-train select-uncertain`)**: đọc read-only (`?mode=ro`) `rag.db`, **loại trừ 100% `document_id` của tập Gold**, chấm điểm Boundary Uncertainty + Entropy (ưu tiên `focus_labels`) và xuất danh sách mẫu bất định cho Human-in-the-loop.
 
 ### Tài liệu & CI (Portfolio Polish)
 - Viết lại `README.md` chuẩn đọc nhanh cho nhà tuyển dụng AI Engineer: đưa bảng kết quả 6 phiên bản, 2 biểu đồ SVG thực đo (`docs/figures/version_progression.svg`, `docs/figures/cpu_benchmark.svg`), mẫu JSON `/v1/tag` thật và hướng dẫn tải nhanh từ GitHub Release `v1.0.0` lên đầu trang.

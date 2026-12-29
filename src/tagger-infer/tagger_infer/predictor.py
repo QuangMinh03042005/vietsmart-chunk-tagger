@@ -52,6 +52,10 @@ class ChunkTagger:
         return self._bundle.backend
 
     @property
+    def temperature(self) -> float:
+        return self._bundle.temperature
+
+    @property
     def thresholds(self) -> dict[str, float]:
         return dict(zip(self._bundle.taxonomy.label_ids, self._bundle.thresholds, strict=True))
 
@@ -97,14 +101,17 @@ class ChunkTagger:
             for item in batch_items
         ]
         padded_ids, _ = self._bundle.vocab.encode_batch_padded(formatted)
+        temp = self._bundle.temperature
         if self._bundle.onnx_runner is not None:
-            probs_matrix = self._bundle.onnx_runner.predict_probs(padded_ids)
+            probs_matrix = self._bundle.onnx_runner.predict_probs(padded_ids, temperature=temp)
         else:
             if self._bundle.model is None:
                 raise RuntimeError("Không có model PyTorch hoặc ONNX runner được nạp.")
             input_tensor = torch.tensor(padded_ids, dtype=torch.long, device=self._bundle.device)
             with torch.inference_mode():
                 logits = self._bundle.model(input_tensor)
+                if temp != 1.0 and temp > 0.0:
+                    logits = logits / temp
                 probs_matrix = torch.sigmoid(logits).cpu().tolist()
 
         elapsed_per_item = ((time.perf_counter() - t0) * 1000.0) / max(1, len(batch_items))

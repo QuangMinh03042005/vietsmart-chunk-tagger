@@ -16,6 +16,7 @@ from tagger_infer.tokenizer import TextTokenizer, load_tokenizer
 WEIGHTS_FILE = "model.pt"
 ONNX_FILE = "model.onnx"
 ONNX_INT8_FILE = "model.int8.onnx"
+CALIBRATION_FILE = "calibration.json"
 MODEL_CONFIG_FILE = "model_config.json"
 VOCAB_FILE = "vocab.json"
 TAXONOMY_FILE = "taxonomy.json"
@@ -46,6 +47,7 @@ class LoadedArtifact:
     device: torch.device
     onnx_runner: OnnxModelRunner | None = None
     backend: str = "torch"
+    temperature: float = 1.0
 
 
 def resolve_device(device: str = "auto") -> torch.device:
@@ -145,6 +147,13 @@ def load_artifact(
         raise ValueError("Artifact hỏng: vocab_size trong model_config lệch với vocab.json.")
 
     thresholds = tuple(float(raw_thresholds.get(lid, 0.5)) for lid in taxonomy.label_ids)
+    temperature = 1.0
+    cal_path = artifact_dir / CALIBRATION_FILE
+    if cal_path.is_file():
+        cal_payload: dict[str, Any] = json.loads(cal_path.read_text(encoding="utf-8"))
+        parsed_t = float(cal_payload.get("temperature", 1.0))
+        if parsed_t > 0.0:
+            temperature = parsed_t
 
     if chosen_backend in ("onnx", "onnx-int8"):
         onnx_name = ONNX_INT8_FILE if chosen_backend == "onnx-int8" else ONNX_FILE
@@ -160,6 +169,7 @@ def load_artifact(
             device=torch.device("cpu"),
             onnx_runner=runner,
             backend=chosen_backend,
+            temperature=temperature,
         )
 
     weights_path = artifact_dir / WEIGHTS_FILE
@@ -186,4 +196,5 @@ def load_artifact(
         device=target_device,
         onnx_runner=None,
         backend="torch",
+        temperature=temperature,
     )

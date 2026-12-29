@@ -1835,7 +1835,7 @@ wheels = [
 
 [[package]]
 name = "tagger-infer"
-version = "1.0.0"
+version = "1.1.0"
 source = { editable = "src/tagger-infer" }
 dependencies = [
     { name = "fastapi" },
@@ -1865,7 +1865,7 @@ provides-extras = ["onnx"]
 
 [[package]]
 name = "tagger-train"
-version = "1.0.0"
+version = "1.1.0"
 source = { editable = "src/tagger-train" }
 dependencies = [
     { name = "datasets" },

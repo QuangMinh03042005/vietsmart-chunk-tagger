@@ -185,6 +185,9 @@ class TrainSectionConfig:
     early_stopping_patience: int = 4
     num_workers: int = 0
     seed: int = 42
+    calibrate_temperature: bool = False
+    min_threshold: float = 0.25
+    max_threshold: float = 0.68
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "TrainSectionConfig":
@@ -206,6 +209,9 @@ class TrainSectionConfig:
             early_stopping_patience=int(raw.get("early_stopping_patience", 4)),
             num_workers=int(raw.get("num_workers", 0)),
             seed=int(raw.get("seed", 42)),
+            calibrate_temperature=bool(raw.get("calibrate_temperature", False)),
+            min_threshold=float(raw.get("min_threshold", 0.25)),
+            max_threshold=float(raw.get("max_threshold", 0.68)),
         )
 
 

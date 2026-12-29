@@ -6,6 +6,7 @@ import logging
 from collections.abc import Sequence
 from pathlib import Path
 
+from tagger_train.active_learning import select_uncertain_chunks
 from tagger_train.config import PipelineConfig
 from tagger_train.data.split import prepare_dataset
 from tagger_train.onnx_export import benchmark_artifact, export_artifact_to_onnx
@@ -248,6 +249,40 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Loại bỏ file ONNX, chỉ đóng gói model.pt",
     )
 
+    p_al = sub.add_parser(
+        "select-uncertain",
+        help="Active Learning: chọn các chunk bất định nhất từ rag.db (loại trừ document_id Gold)",
+    )
+    p_al.add_argument("--artifact", type=Path, required=True, help="Thư mục artifact")
+    p_al.add_argument("--rag-db", type=Path, required=True, help="Đường dẫn tới rag.db (read-only)")
+    p_al.add_argument(
+        "--exclude-jsonl",
+        type=Path,
+        default=Path("eval/rag_gold_v1.jsonl"),
+        help="File Gold JSONL cần loại trừ theo cả chunk_id lẫn document_id",
+    )
+    p_al.add_argument(
+        "--out",
+        type=Path,
+        default=Path("reports/active_learning_candidates.jsonl"),
+        help="File JSONL đầu ra chứa mẫu bất định để gán nhãn tay",
+    )
+    p_al.add_argument("--n-samples", type=int, default=80, help="Số lượng mẫu bất định cần chọn")
+    p_al.add_argument(
+        "--focus-labels",
+        nargs="*",
+        default=["xa_hoi_tong_hop", "che_tai_xu_phat", "quy_dinh_nghia_vu"],
+        help="Các nhãn yếu được ưu tiên nhẹ khi chấm điểm bất định",
+    )
+    p_al.add_argument("--batch-size", type=int, default=64, help="Batch size suy luận")
+    p_al.add_argument("--device", default="auto", help="Thiết bị: auto | cpu | cuda")
+    p_al.add_argument(
+        "--backend",
+        default="auto",
+        choices=("auto", "torch", "onnx", "onnx-int8"),
+        help="Backend suy luận",
+    )
+
     return parser
 
 
@@ -404,6 +439,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.out,
             include_pt=not args.no_pt,
             include_onnx=not args.no_onnx,
+        )
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "select-uncertain":
+        report = select_uncertain_chunks(
+            args.artifact,
+            args.rag_db,
+            args.out,
+            exclude_jsonl=args.exclude_jsonl,
+            n_samples=args.n_samples,
+            focus_labels=args.focus_labels,
+            batch_size=args.batch_size,
+            device=args.device,
+            backend=args.backend,
         )
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0

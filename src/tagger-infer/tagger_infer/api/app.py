@@ -83,7 +83,7 @@ def create_app(
     app = FastAPI(
         title="VietSmart Chunk Tagger API",
         description="Microservice gán nhãn đa nhãn PyTorch/ONNX cho các chunk của vietsmart-rag",
-        version="1.0.0",
+        version="1.1.0",
         lifespan=lifespan,
     )
 

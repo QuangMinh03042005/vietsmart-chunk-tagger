@@ -5,7 +5,7 @@ from tagger_infer.client import TaggerHttpClient
 from tagger_infer.predictor import ChunkTagger
 from tagger_infer.schemas import ChunkInput, LabelSpec, TagPrediction, TagScore, Taxonomy
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 __all__ = [
     "ChunkInput",

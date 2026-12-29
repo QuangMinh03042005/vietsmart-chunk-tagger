@@ -22,6 +22,12 @@ from tagger_infer.models.registry import build_model
 from tagger_infer.schemas import ArtifactMetadata, Taxonomy
 from tagger_infer.text import format_chunk_input
 from tagger_infer.tokenizer import build_tokenizer
+from tagger_train.calibration import (
+    CalibrationReport,
+    fit_temperature_scaling,
+    save_calibration,
+    sigmoid_np,
+)
 from tagger_train.config import PipelineConfig
 from tagger_train.data.records import LabeledChunk, read_jsonl
 from tagger_train.data.split import prepare_dataset
@@ -117,11 +123,12 @@ def _predict_loader(
     criterion: nn.Module,
     device: torch.device,
 ) -> tuple[float, NDArray[np.float64], NDArray[np.float64]]:
+    """Trả về (avg_loss, targets_float64, raw_logits_float64) trên DataLoader."""
     model.eval()
     total_loss = 0.0
     total_items = 0
     all_targets: list[NDArray[np.float64]] = []
-    all_probs: list[NDArray[np.float64]] = []
+    all_logits: list[NDArray[np.float64]] = []
 
     with torch.inference_mode():
         for batch in loader:
@@ -133,10 +140,10 @@ def _predict_loader(
             total_loss += float(loss.item()) * bs
             total_items += bs
             all_targets.append(y.cpu().numpy().astype(np.float64))
-            all_probs.append(torch.sigmoid(logits).cpu().numpy().astype(np.float64))
+            all_logits.append(logits.float().cpu().numpy().astype(np.float64))
 
     avg_loss = total_loss / max(1, total_items)
-    return avg_loss, np.vstack(all_targets), np.vstack(all_probs)
+    return avg_loss, np.vstack(all_targets), np.vstack(all_logits)
 
 
 def _ensure_splits_exist(config: PipelineConfig) -> tuple[list[LabeledChunk], ...]:
@@ -286,9 +293,16 @@ def run_training(
 
         scheduler.step()
         train_loss = running_loss / max(1, seen)
-        val_loss, val_true, val_prob = _predict_loader(model, val_loader, criterion, device)
-        # Dùng mAP + F1 sau tune nhanh trên val để chọn epoch tốt nhất công bằng cho cả BCE & ASL
-        epoch_th = tune_thresholds(val_true, val_prob, taxonomy.label_ids)
+        val_loss, val_true, val_logits = _predict_loader(model, val_loader, criterion, device)
+        val_prob = sigmoid_np(val_logits)
+        # Dùng mAP + F1 sau tune có biên trên val để chọn epoch tốt nhất công bằng cho BCE & ASL
+        epoch_th = tune_thresholds(
+            val_true,
+            val_prob,
+            taxonomy.label_ids,
+            min_threshold=config.train.min_threshold,
+            max_threshold=config.train.max_threshold,
+        )
         val_metrics: EvalMetrics = evaluate_predictions(
             val_true,
             val_prob,
@@ -325,8 +339,29 @@ def run_training(
                 break
 
     model.load_state_dict(best_state)
-    _, val_true_best, val_prob_best = _predict_loader(model, val_loader, criterion, device)
-    tuned_thresholds = tune_thresholds(val_true_best, val_prob_best, taxonomy.label_ids)
+    _, val_true_best, val_logits_best = _predict_loader(model, val_loader, criterion, device)
+    cal_report: CalibrationReport | None = None
+    cal_temp = 1.0
+    if config.train.calibrate_temperature:
+        cal_report = fit_temperature_scaling(val_logits_best, val_true_best)
+        cal_temp = cal_report.temperature
+        logger.info(
+            "Calibration T=%.3f | ECE %.4f -> %.4f | Brier %.4f -> %.4f",
+            cal_report.temperature,
+            cal_report.ece_before,
+            cal_report.ece_after,
+            cal_report.brier_before,
+            cal_report.brier_after,
+        )
+
+    val_prob_best = sigmoid_np(val_logits_best / cal_temp)
+    tuned_thresholds = tune_thresholds(
+        val_true_best,
+        val_prob_best,
+        taxonomy.label_ids,
+        min_threshold=config.train.min_threshold,
+        max_threshold=config.train.max_threshold,
+    )
     calibrated_val = evaluate_predictions(
         val_true_best,
         val_prob_best,
@@ -334,7 +369,8 @@ def run_training(
         taxonomy.label_ids,
     )
 
-    _, test_true, test_prob = _predict_loader(model, test_loader, criterion, device)
+    _, test_true, test_logits = _predict_loader(model, test_loader, criterion, device)
+    test_prob = sigmoid_np(test_logits / cal_temp)
     test_metrics = evaluate_predictions(
         test_true,
         test_prob,
@@ -376,6 +412,8 @@ def run_training(
         thresholds=tuned_thresholds,
         metadata=metadata,
     )
+    if cal_report is not None:
+        save_calibration(output_dir, cal_report)
     if teacher_report is not None:
         (output_dir / "teacher_report.json").write_text(
             json.dumps(teacher_report, ensure_ascii=False, indent=2) + "\n",
@@ -415,6 +453,7 @@ def run_training(
         "test_metrics": test_metrics.summary_dict(),
         "test_per_label_f1": test_metrics.per_label_f1,
         "thresholds": tuned_thresholds,
+        "calibration": cal_report.to_dict() if cal_report is not None else None,
         "history": history,
     }
     (output_dir / "training_report.json").write_text(

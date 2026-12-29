@@ -53,12 +53,19 @@ class OnnxModelRunner:
         logits = outputs[0]
         return logits.tolist()
 
-    def predict_probs(self, padded_ids: list[list[int]]) -> list[list[float]]:
-        """Chạy suy luận theo lô và áp dụng sigmoid ổn định số học bằng NumPy."""
+    def predict_probs(
+        self,
+        padded_ids: list[list[int]],
+        *,
+        temperature: float = 1.0,
+    ) -> list[list[float]]:
+        """Chạy suy luận theo lô và áp dụng sigmoid(logits / T) ổn định số học bằng NumPy."""
         np = self._np
         arr = np.asarray(padded_ids, dtype=np.int64)
         outputs = self._session.run([self._output_name], {self._input_name: arr})
         logits = outputs[0].astype(np.float32, copy=False)
+        if temperature != 1.0 and temperature > 0.0:
+            logits = logits / float(temperature)
         clipped = np.clip(logits, -50.0, 50.0)
         probs = 1.0 / (1.0 + np.exp(-clipped))
         return probs.tolist()
