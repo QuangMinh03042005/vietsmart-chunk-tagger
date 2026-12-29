@@ -24,3 +24,20 @@ jobs:
         run: uv run basedpyright src
       - name: Unit & E2E tests
         run: uv run pytest -q
+
+  docker-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build lean production image
+        run: docker build -t vietsmart-chunk-tagger:ci .
+      - name: Verify inference deps only (no training libs)
+        run: |
+          docker run --rm --entrypoint python vietsmart-chunk-tagger:ci -c "
+          import importlib.util
+          for ok in ('tagger_infer', 'onnxruntime', 'fastapi', 'torch'):
+              assert importlib.util.find_spec(ok) is not None, f'Missing {ok}'
+          for banned in ('transformers', 'datasets', 'sklearn', 'tqdm', 'matplotlib'):
+              assert importlib.util.find_spec(banned) is None, f'Unexpected heavy dep: {banned}'
+          print('Docker image dependency check passed!')
+          "

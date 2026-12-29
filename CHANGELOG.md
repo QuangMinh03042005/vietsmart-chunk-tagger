@@ -2,6 +2,13 @@
 
 Mọi thay đổi đáng chú ý của dự án `vietsmart-chunk-tagger` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [Unreleased]
+
+### Tài liệu & CI (Portfolio Polish)
+- Viết lại `README.md` chuẩn đọc nhanh cho nhà tuyển dụng AI Engineer: đưa bảng kết quả 6 phiên bản, 2 biểu đồ SVG thực đo (`docs/figures/version_progression.svg`, `docs/figures/cpu_benchmark.svg`), mẫu JSON `/v1/tag` thật và hướng dẫn tải nhanh từ GitHub Release `v1.0.0` lên đầu trang.
+- Bổ sung `docs/experiments.md` tổng hợp Controlled Ablation (`v0.2.0` vs `v0.3.0` vs `v0.3.1`), ca debug toán học lệch thang đo KD (`v0.5.0 → v0.5.1`), Error Analysis mẫu thật trên `eval/rag_gold_v1.jsonl` và engineering trade-offs.
+- Thêm job `docker-check` vào `.github/workflows/ci.yml` để tự động build `Dockerfile` và xác nhận image chỉ chứa `tagger-infer[onnx]` (0 thư viện training).
+
 ## [1.0.0] - 2026-12-22
 
 ### Phát hành Production (Champion: `artifacts/v0.5.1` — `BiGRU-Attn` + Balanced KL Distillation)

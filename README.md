@@ -1,202 +1,184 @@
 # vietsmart-chunk-tagger
 
 [![CI](https://github.com/QuangMinh03042005/vietsmart-chunk-tagger/actions/workflows/ci.yml/badge.svg)][ci]
+[![Release](https://img.shields.io/github/v/release/QuangMinh03042005/vietsmart-chunk-tagger?label=release)][release]
+[![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-from%20scratch-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-INT8%20CPU-005CED)](https://onnxruntime.ai/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)][license]
 
-Hệ thống Deep Learning xây dựng bằng **PyTorch từ đầu** để **gán nhãn đa nhãn (multi-label tagging)** cho các chunk văn bản tiếng Việt của hệ thống [`vietsmart-rag`](https://github.com/QuangMinh03042005/vietsmart-rag).
+Hệ thống Deep Learning **PyTorch** gán nhãn đa nhãn (14 nhãn: 8 `domain` + 6 `function`) cho chunk văn bản tiếng Việt của [`vietsmart-rag`](https://github.com/QuangMinh03042005/vietsmart-rag) — thiết kế **tách rời hoàn toàn** giữa Training (`tagger-train`) và Production Inference (`tagger-infer`: SDK, CLI, FastAPI, Docker, ONNX Runtime).
 
-Dự án được thiết kế theo quy trình ML Engineering tách bạch hoàn toàn giữa **Training** (chạy trên Google Colab GPU, dữ liệu từ Internet) và **Production Inference** (SDK, CLI, FastAPI microservice nhẹ, không kéo theo thư viện huấn luyện).
+> **Điểm nổi bật kỹ thuật (`v1.0.0`):**
+> - **Student 3.4M vượt Teacher 278M (nén ~100×)**: Chưng cất tri thức cân bằng Bernoulli KL từ `FacebookAI/xlm-roberta-base` (~1.1 GB) xuống `BiGRU-Attention` (**`11.04 MB` INT8**), đạt **`Macro-F1 = 0.7753`** (vs Teacher `0.7732`) và **`mAP = 0.8193`** trên bộ Gold Benchmark độc lập (0 rò rỉ dữ liệu).
+> - **Suy luận CPU tốc độ cao, 0 thư viện Hugging Face**: `ONNX FP32` tăng tốc **`3.64×`** ở `batch=1` (**`11.42 ms/chunk`**, parity `1.7e-6`); `ONNX INT8` đạt **`179.9 chunks/sec`** ở `batch=64`.
+> - **Đánh giá thực tế read-only trên 5.234 chunks thật** của `vietsmart-rag/data/rag-core/rag.db`: độ phủ **99.77%** (`zero_tag_rate = 0.0023`, trung bình `2.39` nhãn/chunk).
+> - **Kỹ thuật chuẩn Production**: `uv` workspace tách package, `basedpyright` **0 lỗi**, `ruff` sạch, **32 tests offline**, Docker multi-stage non-root, CI tự động kiểm tra image sạch 0 thư viện training.
 
 ---
 
-## 1. Kiến trúc hệ thống E2E
+## 1. Kết Quả Thực Đo (Gold Benchmark `eval/rag_gold_v1.jsonl` — 142 chunks)
+
+| Phiên bản | Kiến trúc / Cải tiến chính | Kích thước | Macro-F1 | Micro-F1 | mAP | `pdf_text` μF1 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `v0.1.0` | `WordVocab` + `TextCNN` + `BCE` | ~12 MB | `0.5980` | `0.6456` | `0.6636` | `0.7179` |
+| `v0.2.0` | `SubwordBPE` + `BiGRU-Attn` + `ASL` (3 nguồn HF) | 13.2 MB | `0.7570` | `0.7323` | `0.8087` | `0.7253` |
+| `v0.3.0` | `Mini Transformer` (2-layer Pre-LN) + `always_domains` | ~10 MB | `0.7041` | `0.7923` | `0.7998` | `0.8076` |
+| `v0.3.1` | Controlled Ablation: `BiGRU-Attn` + data sạch `v0.3` | 11.0 MB | `0.7672` | **`0.8134`** | `0.8147` | `0.8251` |
+| `v0.5.0` | KD `XLM-R` → `BiGRU-Attn` (`T²·BCE`, lệch thang đo) | 11.0 MB | `0.7602` | `0.8011` | `0.8175` | `0.8112` |
+| `v0.5.1` *(Teacher)* | `FacebookAI/xlm-roberta-base` (278M params) | ~1,100 MB | `0.7732` | `0.8214` | `0.8158` | — |
+| **`v0.5.1` *(Champion)*** | **KD `XLM-R` → `BiGRU-Attn` (Balanced Bernoulli KL)** | **11.0 MB** | **`0.7753`** | `0.8101` | **`0.8193`** | **`0.8268`** |
+
+![Tiến hóa chất lượng Model](docs/figures/version_progression.svg)
+
+![Benchmark CPU Inference](docs/figures/cpu_benchmark.svg)
+
+> Xem phân tích ablation, debug toán học KD `v0.5.0 → v0.5.1` và **Error Analysis mẫu thật** tại [docs/experiments.md](docs/experiments.md).
+
+---
+
+## 2. Chạy Thử Trong 30 Giây (Quickstart)
+
+### Cách A — Tải Model Release Bundle & Chạy Docker API
+
+```powershell
+# 1. Tải & giải nén Champion v0.5.1 từ GitHub Release v1.0.0 (hoặc copy vào artifacts/v0.5.1)
+curl -L -o vietsmart-chunk-tagger-v1.0.0.tar.gz `
+  https://github.com/QuangMinh03042005/vietsmart-chunk-tagger/releases/download/v1.0.0/vietsmart-chunk-tagger-v1.0.0.tar.gz
+mkdir artifacts && tar -xzf vietsmart-chunk-tagger-v1.0.0.tar.gz -C artifacts
+
+# 2. Khởi chạy FastAPI Microservice bằng Docker (cổng 8002, backend=onnx)
+Copy-Item .env.example .env
+docker compose up -d --build
+```
+
+### Cách B — Chạy Local bằng `uv`
+
+```powershell
+uv sync --all-packages --all-extras --group dev
+$env:TAGGER_ARTIFACT_DIR="artifacts/v0.5.1"
+$env:TAGGER_BACKEND="onnx"   # onnx (bs=1) | onnx-int8 (11MB) | torch (bs=64)
+uv run tagger-api            # Swagger UI: http://127.0.0.1:8002/docs
+```
+
+### Ví dụ Gọi API `/v1/tag` & Kết Quả Thực Tế
+
+```bash
+curl -s -X POST http://127.0.0.1:8002/v1/tag \
+  -H "Content-Type: application/json" \
+  -d '{
+    "chunk_id": "demo_001",
+    "title": "Nghị định xử phạt vi phạm hành chính",
+    "section_path": "Điều 15",
+    "text": "Phạt tiền từ 10.000.000 đồng đến 20.000.000 đồng đối với hành vi vi phạm quy định về an ninh mạng.",
+    "top_k": 4
+  }'
+```
+
+```json
+{
+  "chunk_id": "demo_001",
+  "tags": ["che_tai_xu_phat", "phap_luat_hanh_chinh"],
+  "model_version": "0.5.1",
+  "scores": [
+    {"label_id": "che_tai_xu_phat", "probability": 0.9892, "threshold": 0.56, "active": true},
+    {"label_id": "phap_luat_hanh_chinh", "probability": 0.9850, "threshold": 0.65, "active": true},
+    {"label_id": "thu_tuc_ho_so", "probability": 0.2453, "threshold": 0.56, "active": false},
+    {"label_id": "bang_bieu_so_lieu", "probability": 0.2358, "threshold": 0.38, "active": false}
+  ]
+}
+```
+
+Hướng dẫn đầy đủ 2 chế độ tiêu thụ (HTTP Microservice với `TaggerHttpClient` thuần stdlib vs nhúng Python SDK) xem tại [docs/integration.md](docs/integration.md).
+
+---
+
+## 3. Kiến Trúc Hệ Thống E2E (`v1.0.0`)
 
 ```mermaid
 flowchart LR
   subgraph DATA ["1. Data Pipeline (tagger-train)"]
-    HF["Hugging Face Datasets<br/>(Legal + News VI)"] --> MAP["LabelMapper<br/>(taxonomy.yaml - 14 nhãn)"]
-    MAP --> SPLIT["Group Split theo document_id<br/>train / val / test JSONL"]
+    HF["3 nguồn HF công khai<br/>(UTS_VLC · Wikipedia VI · News)"] --> MAP["LabelMapper<br/>(14 nhãn, always_domains)"]
+    MAP --> SPLIT["Group Split theo document_id<br/>+ Table Aug (chỉ tập train)"]
   end
 
-  subgraph TRAIN ["2. Colab GPU Training (tagger-train)"]
-    SPLIT --> LOOP["PyTorch Trainer<br/>AMP · AdamW · Cosine LR · pos_weight"]
-    LOOP --> TUNE["Per-label Threshold Tuning<br/>(tối ưu F1 trên tập val)"]
-    TUNE --> ART[("Artifact Bundle<br/>artifacts/v0.1.0/")]
+  subgraph KD ["2. Knowledge Distillation (Colab T4 GPU)"]
+    SPLIT --> TCHR["Stage 1: XLM-RoBERTa-base<br/>(Teacher 278M, AMP FP16)"]
+    TCHR --> LOGITS[("teacher_logits.npz<br/>(~700 KB)")]
+    LOGITS --> STU["Stage 2: BiGRU-Attn (3.4M)<br/>Balanced Bernoulli KL + ASL"]
+    STU --> EXP["export-onnx + INT8 Quant<br/>(parity max_diff = 1.7e-6)"]
   end
 
-  subgraph INFER ["3. Real Inference (tagger-infer)"]
-    ART --> SDK["Python SDK<br/>(ChunkTagger)"]
-    SDK --> API["FastAPI Microservice<br/>/health · /v1/tag · /v1/tag/batch"]
-    SDK --> CLI["CLI<br/>(tagger-infer)"]
+  subgraph PROD ["3. Decoupled Production (tagger-infer, 0 HF deps)"]
+    EXP --> ART[("artifacts/v0.5.1/<br/>11.0 MB INT8 · .tar.gz")]
+    ART --> API["Docker / FastAPI (:8002)<br/>/health · /v1/taxonomy · /v1/tag"]
+    ART --> SDK["Python SDK<br/>ChunkTagger | TaggerHttpClient"]
   end
 
-  subgraph EVAL ["4. Đánh giá trên vietsmart-rag"]
-    RAGDB[("vietsmart-rag<br/>rag.db")] --> RAGEVAL["tagger-train eval-rag"]
+  subgraph EVAL ["4. Đánh giá độc lập (Read-only)"]
+    GOLD["eval/rag_gold_v1.jsonl<br/>(142 chunks chuẩn)"] --> RAGEVAL["compare-gold / benchmark"]
+    RAGDB[("vietsmart-rag rag.db<br/>(5.234 chunks, ?mode=ro)")] --> RAGEVAL
     ART --> RAGEVAL
-    RAGEVAL --> REP["Báo cáo phân bố nhãn<br/>& Gold F1 / mAP"]
   end
 ```
 
 ---
 
-## 2. Sơ đồ chi tiết kiến trúc Model `v0.3.0` (Vanilla Mini `TransformerClassifier`)
-
-Chi tiết cả 3 thế hệ kiến trúc (`v0.1.0` `TextCNN`, `v0.2.0` `BiGRU-Attention`, `v0.3.0` `Transformer`) xem thêm tại [docs/model_architecture.md](docs/model_architecture.md).
-
-```mermaid
-flowchart TD
-  IN["Chunk Input: title + ' | ' + section_path + '\n' + text"] --> BPE["SubwordBPETokenizer (dùng lại của v0.2)<br/>input_ids [B, L] & valid_mask [B, L]"]
-  BPE --> EMB["LayerNorm(TokEmb + PosEmb) + Dropout(0.15)<br/>[B, L, 128]"]
-  EMB --> ENC["2 × Pre-LN Transformer Encoder Block<br/>4-Head Self-Attention + GELU FFN (128 → 256 → 128)<br/>H: [B, L, 128] (bất biến với &lt;pad&gt;)"]
-  ENC --> POOL["MaskedMaxPool [B, 128] ⊕ MaskedMeanPool [B, 128]<br/>Concat → [B, 256]"]
-  POOL --> HEAD["LayerNorm(256) → Dropout(0.25) → Linear(256 → 14)<br/>Raw Logits z: [B, 14]"]
-  HEAD -->|"Training (v0.3)"| LOSS["AsymmetricLoss (γ_pos=1, γ_neg=2, clip=0.05)"]
-  HEAD -->|"Inference"| PRED["Sigmoid p = σ(z) ≥ τ_c (thresholds.json)"]
-```
-
----
-
-## 3. Cấu trúc Repository (`uv` Workspace)
+## 4. Cấu Trúc Repository (`uv` Workspace)
 
 ```text
 vietsmart-chunk-tagger/
+├── Dockerfile                 # Multi-stage CPU-only (chỉ cài tagger-infer[onnx], non-root)
+├── docker-compose.yml         # Chạy tagger-api cổng 8002, mount ./artifacts:ro
+├── .env.example               # Mẫu biến môi trường runtime
 ├── configs/
 │   ├── taxonomy.yaml          # 14 nhãn cố định (8 domain + 6 function)
-│   ├── v0.5.yaml              # Knowledge Distillation: XLM-R Teacher -> BiGRU-Attn Student
-│   ├── v0.3.1.yaml            # Controlled Ablation: BiGRU-Attn (v0.2) + Data sạch (v0.3)
-│   ├── v0.3.yaml              # Cấu hình v0.3 (BPE + Vanilla Mini Transformer + sửa LabelMapper)
-│   ├── v0.2.yaml              # Cấu hình v0.2 (BPE + BiGRU-Attention + ASL + 3 nguồn HF)
-│   ├── v0.1.yaml              # Cấu hình v0.1 (WordVocab + TextCNN + BCE)
-│   ├── smoke_v0.3.yaml        # Cấu hình chạy thử E2E offline v0.3 trên CPU
-│   ├── smoke_v0.2.yaml        # Cấu hình chạy thử E2E offline v0.2 trên CPU
-│   └── smoke.yaml             # Cấu hình chạy thử E2E offline v0.1 trên CPU
-├── data/fixtures/             # Dữ liệu mẫu tiếng Việt phục vụ CI & smoke test offline
+│   ├── v0.5.1.yaml            # Champion: Balanced Bernoulli KL Distillation
+│   └── v0.1.yaml .. v0.5.yaml # Lịch sử cấu hình tái lập từng phiên bản
 ├── docs/
-│   └── model_architecture.md  # Phân tích chi tiết kiến trúc model & luồng tensor
+│   ├── experiments.md         # Ablation, debug toán học KD & Error Analysis thật
+│   ├── model_architecture.md  # Sơ đồ chi tiết tensor qua từng thế hệ model
+│   ├── integration.md         # Hướng dẫn gọi HTTP API / nhúng SDK & Release Bundle
+│   └── figures/               # Biểu đồ SVG thực đo (version_progression, cpu_benchmark)
 ├── eval/
-│   └── rag_gold_v1.jsonl      # Bộ Gold Benchmark 142 chunks kiểm duyệt từ rag.db
+│   └── rag_gold_v1.jsonl      # Bộ Gold Benchmark 142 chunks kiểm duyệt tay
 ├── notebooks/
-│   └── colab_train.ipynb      # Launcher mỏng chạy huấn luyện trên Google Colab GPU
+│   └── colab_train.ipynb      # Launcher mỏng chạy GPU T4 trên Google Colab
 └── src/
-    ├── tagger-infer/          # Package Inference độc lập (torch, fastapi, pydantic, pyyaml)
-    └── tagger-train/          # Package Data Pipeline, PyTorch Trainer & rag.db Evaluator
-```
-
-### Hợp đồng đóng gói Artifact (`artifacts/<version>/`)
-
-Mỗi phiên bản model sau khi train trên Colab xuất ra một thư mục tự chứa (self-contained):
-- `model.pt`: Trọng số PyTorch thuần (`state_dict`, nạp an toàn bằng `weights_only=True`).
-- `model_config.json`: Tên kiến trúc (`textcnn`) và siêu tham số khởi tạo mạng.
-- `vocab.json`: Từ điển và cấu hình `TokenizerConfig`.
-- `taxonomy.json`: Danh sách nhãn theo đúng thứ tự cột logit.
-- `thresholds.json`: Ngưỡng quyết định $\tau_c$ tối ưu F1 riêng cho từng nhãn.
-- `metadata.json`: `model_version`, `git_sha`, thời gian train, thống kê tập dữ liệu và điểm `val`/`test`.
-
----
-
-## 4. Cài đặt & Quickstart (Local)
-
-Yêu cầu: **Python 3.12**, **`uv` ≥ 0.6**.
-
-```powershell
-# Bản đầy đủ (bao gồm optional extra ONNX Runtime cho CPU production)
-uv sync --all-packages --all-extras --group dev
-```
-
-### 4.1. Chạy thử E2E trên CPU Local (Smoke Pipeline)
-
-```powershell
-uv run tagger-train train --config configs/smoke.yaml --output-dir artifacts/smoke-v0.1.0
-```
-
-### 4.2. Chạy Inference độc lập (CLI & FastAPI Microservice)
-
-```powershell
-# Suy luận nhanh từ CLI
-uv run tagger-infer `
-  --artifact artifacts/smoke-v0.1.0 `
-  --title "Luật An ninh mạng" `
-  --section "Điều 8" `
-  --text "Nghiêm cấm các hành vi tấn công hệ thống thông tin và dữ liệu cá nhân."
-
-# Khởi chạy FastAPI service (mặc định http://127.0.0.1:8002, Swagger tại /docs)
-$env:TAGGER_ARTIFACT_DIR="artifacts/v0.3.1"
-$env:TAGGER_BACKEND="onnx" # auto | torch | onnx | onnx-int8
-uv run tagger-api
-```
-
-### 4.2b. Xuất ONNX Runtime & Benchmark CPU (`v0.4.0`)
-
-```powershell
-# Xuất model.onnx (FP32) + model.int8.onnx (Dynamic INT8) kèm kiểm chứng parity
-uv run tagger-train export-onnx --artifact artifacts/v0.3.1
-
-# Benchmark thực tế PyTorch FP32 vs ONNX FP32 vs ONNX INT8 trên tập Gold Eval
-uv run tagger-train benchmark --artifact artifacts/v0.3.1 --gold eval/rag_gold_v1.jsonl --output-report reports/benchmark_v0_3_1.json
-```
-
-> Khuyến nghị thực đo trên `artifacts/v0.3.1` (CPU): dùng **`--backend onnx`** cho realtime API (`batch=1`, nhanh hơn **4.0×**: `51.75 ms → 12.94 ms/chunk`, sai số logit `2.4e-6`), dùng **`--backend torch`** cho bulk indexing (`batch=64`, `147.4 chunks/sec`).
-
-### 4.3. Đánh giá trên bộ Gold Benchmark & `rag.db` của `vietsmart-rag`
-
-```powershell
-# Chấm điểm trên bộ Gold Eval chuẩn (142 chunks đã kiểm duyệt từ rag.db, chạy được cả trên Colab)
-uv run tagger-train eval-gold --artifact artifacts/v0.2.0 --gold eval/rag_gold_v1.jsonl
-
-# So sánh trực diện nhiều phiên bản model trên cùng bộ Gold Eval
-uv run tagger-train compare-gold --artifacts artifacts/v0.1.0 artifacts/v0.2.0 --gold eval/rag_gold_v1.jsonl
-
-# Đánh giá toàn bộ 5.234 chunks của rag.db kèm điểm Gold Eval
-uv run tagger-train eval-rag `
-  --artifact artifacts/v0.1.0 `
-  --rag-db ../vietsmart-rag/data/rag-core/rag.db `
-  --gold eval/rag_gold_v1.jsonl `
-  --output-report reports/rag_eval_v0.1.0.json
-```
-
-Để xuất 120 chunk mẫu từ `rag.db` ra file JSONL phục vụ chấm nhãn tay (tạo tập Gold Eval):
-
-```powershell
-uv run tagger-train export-rag-sample `
-  --rag-db ../vietsmart-rag/data/rag-core/rag.db `
-  --out data/processed/rag_gold_template.jsonl `
-  --n-samples 120
+    ├── tagger-infer/          # Package Inference nhẹ (SDK, CLI, FastAPI, ONNX, HTTP client)
+    └── tagger-train/          # Package Data, Trainer, KD Teacher, ONNX Export & Release Bundler
 ```
 
 ---
 
-## 5. Quy trình Huấn luyện & Chưng cất Tri thức trên Google Colab (`v0.5.0`)
-
-1. Push code lên GitHub (hoặc tag phiên bản `v0.5.0`).
-2. Mở `notebooks/colab_train.ipynb` trên Google Colab (chọn Runtime **T4 GPU**).
-3. Chạy 5 cell với `configs/v0.5.yaml`:
-   - `tagger-train prepare-data`: tải 3 nguồn Hugging Face công khai (`UTS_VLC` + `wikimedia/wikipedia` `20231101.vi` + `NamSyntax/vietnamese-news-classification`).
-   - `tagger-train distill`: fine-tune Teacher `FacebookAI/xlm-roberta-base` → trích xuất soft logits `teacher_logits.npz` → chưng cất xuống Student `BiGRUAttentionClassifier` (`α=0.6, T=2.0`) → xuất tự động `model.onnx` & `model.int8.onnx` vào Google Drive (`artifacts/v0.5.0/`).
-4. Tải thư mục `artifacts/v0.5.0/` về máy local để so sánh bằng `tagger-train compare-gold`, đo `tagger-train benchmark` hoặc chạy `tagger-api`.
-
----
-
-## 6. Kiểm tra chất lượng mã nguồn
+## 5. Huấn Luyện Lại, Đóng Gói & Kiểm Chứng
 
 ```powershell
-uv run ruff format --check src
-uv run ruff check src
+# Huấn luyện Knowledge Distillation trọn gói (trên GPU T4 / Colab)
+uv run tagger-train distill --config configs/v0.5.1.yaml --output-dir artifacts/v0.5.1 --gold eval/rag_gold_v1.jsonl
+
+# Đóng gói Model Release Bundle (.tar.gz + SHA256SUMS.txt)
+uv run tagger-train package-release --artifact artifacts/v0.5.1 --out dist/vietsmart-chunk-tagger-v1.0.0.tar.gz
+
+# Chấm điểm & so sánh nhiều phiên bản trên Gold Eval / rag.db (read-only)
+uv run tagger-train compare-gold --artifacts artifacts/v0.3.1 artifacts/v0.5.0 artifacts/v0.5.1 --gold eval/rag_gold_v1.jsonl
+uv run tagger-train benchmark --artifact artifacts/v0.5.1 --gold eval/rag_gold_v1.jsonl
+
+# Quality Gate bắt buộc
+uv run ruff format --check src && uv run ruff check src
 uv run basedpyright src
 uv run pytest -q
 ```
 
 ---
 
-## 7. Lộ trình Phiên bản (Roadmap)
+## 6. Tài Liệu Chi Tiết
 
-- **`v0.1.0`** *(hoàn thành — Gold Macro-F1 `0.598`, Micro-F1 `0.646`)*: Baseline E2E, `WordVocab` + `TextCNNClassifier`, FastAPI/CLI/SDK.
-- **`v0.2.0`** *(hoàn thành — Gold Macro-F1 `0.757`, Micro-F1 `0.732`)*: `SubwordBPETokenizer`, `BiGRUAttentionClassifier`, `AsymmetricLoss`, 3 nguồn HF công khai, bộ Gold `eval/rag_gold_v1.jsonl` + `compare-gold`.
-- **`v0.3.0`** *(hoàn thành — Gold Macro-F1 `0.704`, Micro-F1 `0.792`)*: Vanilla Mini `TransformerClassifier` 2 tầng + sửa lỗi `always_domains` (`phap_luat_hanh_chinh` đạt `0.976`).
-- **`v0.3.1`** *(hoàn thành — Champion: Gold Macro-F1 `0.7665`, Micro-F1 `0.8123`)*: Controlled Ablation kết hợp `BiGRUAttentionClassifier` (`v0.2.0`) với dữ liệu sạch (`v0.3.0`).
-- **`v0.4.0`** *(hoàn thành — Production CPU)*: Xuất **ONNX Runtime** (`model.onnx` FP32 + `model.int8.onnx` INT8), đa backend suy luận trong `tagger-infer` (`auto | torch | onnx | onnx-int8`) và CPU benchmark.
-- **`v0.5.0`** *(hoàn thành — Knowledge Distillation)*: Fine-tune Teacher `FacebookAI/xlm-roberta-base` (278M) → chưng cất xuống Student `BiGRUAttentionClassifier` (3.4M, 11.0 MB INT8).
-- **`v0.5.1`** *(Champion Model)*: Cân bằng Bernoulli KL Divergence (`α=0.25, T=1.5`) — Student **vượt chính Teacher** (`Gold Macro-F1 0.7753`, `mAP 0.8193`, `pdf_text Micro-F1 0.8268`, `onnx-int8` **`11.59 ms` `bs=1` / `5.56 ms` `bs=64`**).
-- **`v1.0.0`** *(hiện tại — Production Release)*: Docker microservice nhẹ (`tagger-infer[onnx]` + PyTorch CPU), API `/v1/taxonomy`, `TaggerHttpClient` thuần stdlib, Model Release Bundle (`.tar.gz` + `SHA256SUMS.txt`), độ phủ **99.77%** trên 5.234 chunks của `rag.db` (`zero_tag_rate = 0.0023`). Xem [docs/integration.md](docs/integration.md).
+- [docs/experiments.md](docs/experiments.md) — Ablation, debug toán học Knowledge Distillation & Error Analysis.
+- [docs/model_architecture.md](docs/model_architecture.md) — Kiến trúc tensor chi tiết (`TextCNN`, `BiGRU-Attn`, `Transformer`, `KD`).
+- [docs/integration.md](docs/integration.md) — Hướng dẫn tích hợp tách rời qua Docker HTTP API & Python SDK.
+- [CHANGELOG.md](CHANGELOG.md) — Lịch sử thay đổi theo chuẩn Semantic Versioning.
 
 [ci]: https://github.com/QuangMinh03042005/vietsmart-chunk-tagger/actions/workflows/ci.yml
+[release]: https://github.com/QuangMinh03042005/vietsmart-chunk-tagger/releases/tag/v1.0.0
 [license]: LICENSE

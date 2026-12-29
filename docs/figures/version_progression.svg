@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 400" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Arial, sans-serif">
+<rect width="840" height="400" rx="12" fill="#0d1117"/>
+<text x="64" y="32" fill="#f0f6fc" font-size="17" font-weight="700">Model Progression on Gold Benchmark (eval/rag_gold_v1.jsonl, 142 chunks)</text>
+<text x="64" y="50" fill="#8b949e" font-size="12">Student BiGRU-Attn (3.4M, 11.0 MB INT8) surpasses Teacher XLM-RoBERTa-base (278M, ~1.1 GB) in v0.5.1</text>
+<line x1="64" y1="304.0" x2="810" y2="304.0" stroke="#21262d" stroke-width="1"/>
+<text x="54" y="308.0" fill="#8b949e" font-size="11" text-anchor="end">0.55</text>
+<line x1="64" y1="267.3" x2="810" y2="267.3" stroke="#21262d" stroke-width="1"/>
+<text x="54" y="271.3" fill="#8b949e" font-size="11" text-anchor="end">0.60</text>
+<line x1="64" y1="230.7" x2="810" y2="230.7" stroke="#21262d" stroke-width="1"/>
+<text x="54" y="234.7" fill="#8b949e" font-size="11" text-anchor="end">0.65</text>
+<line x1="64" y1="194.0" x2="810" y2="194.0" stroke="#21262d" stroke-width="1"/>
+<text x="54" y="198.0" fill="#8b949e" font-size="11" text-anchor="end">0.70</text>
+<line x1="64" y1="157.3" x2="810" y2="157.3" stroke="#21262d" stroke-width="1"/>
+<text x="54" y="161.3" fill="#8b949e" font-size="11" text-anchor="end">0.75</text>
+<line x1="64" y1="120.7" x2="810" y2="120.7" stroke="#21262d" stroke-width="1"/>
+<text x="54" y="124.7" fill="#8b949e" font-size="11" text-anchor="end">0.80</text>
+<line x1="64" y1="84.0" x2="810" y2="84.0" stroke="#21262d" stroke-width="1"/>
+<text x="54" y="88.0" fill="#8b949e" font-size="11" text-anchor="end">0.85</text>
+<line x1="64" y1="140.3" x2="810" y2="140.3" stroke="#f78166" stroke-width="1.6" stroke-dasharray="6,4"/>
+<text x="806" y="134.3" fill="#f78166" font-size="11" font-weight="600" text-anchor="end">Teacher XLM-R-base Macro-F1: 0.7732 (278M params)</text>
+<polyline fill="none" stroke="#a371f7" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="64.0,220.7 213.2,114.3 362.4,120.8 511.6,109.9 660.8,107.8 810.0,106.5"/>
+<circle cx="64.0" cy="220.7" r="4.0" fill="#a371f7" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="213.2" cy="114.3" r="4.0" fill="#a371f7" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="362.4" cy="120.8" r="4.0" fill="#a371f7" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="511.6" cy="109.9" r="4.0" fill="#a371f7" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="660.8" cy="107.8" r="4.0" fill="#a371f7" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="810.0" cy="106.5" r="5.5" fill="#a371f7" stroke="#0d1117" stroke-width="1.5"/>
+<text x="806.0" y="96.5" fill="#a371f7" font-size="11" font-weight="600" text-anchor="middle">0.819</text>
+<polyline fill="none" stroke="#3fb950" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="64.0,233.9 213.2,170.3 362.4,126.3 511.6,110.8 660.8,119.9 810.0,113.3"/>
+<circle cx="64.0" cy="233.9" r="4.0" fill="#3fb950" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="213.2" cy="170.3" r="4.0" fill="#3fb950" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="362.4" cy="126.3" r="4.0" fill="#3fb950" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="511.6" cy="110.8" r="4.0" fill="#3fb950" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="660.8" cy="119.9" r="4.0" fill="#3fb950" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="810.0" cy="113.3" r="5.5" fill="#3fb950" stroke="#0d1117" stroke-width="1.5"/>
+<text x="806.0" y="117.3" fill="#3fb950" font-size="11" font-weight="600" text-anchor="end">0.810</text>
+<polyline fill="none" stroke="#58a6ff" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="64.0,268.8 213.2,152.2 362.4,191.0 511.6,144.7 660.8,149.9 810.0,138.8"/>
+<circle cx="64.0" cy="268.8" r="4.0" fill="#58a6ff" stroke="#0d1117" stroke-width="1.5"/>
+<text x="64.0" y="258.8" fill="#58a6ff" font-size="11" font-weight="600" text-anchor="middle">0.598</text>
+<circle cx="213.2" cy="152.2" r="4.0" fill="#58a6ff" stroke="#0d1117" stroke-width="1.5"/>
+<text x="213.2" y="142.2" fill="#58a6ff" font-size="11" font-weight="600" text-anchor="middle">0.757</text>
+<circle cx="362.4" cy="191.0" r="4.0" fill="#58a6ff" stroke="#0d1117" stroke-width="1.5"/>
+<text x="362.4" y="181.0" fill="#58a6ff" font-size="11" font-weight="600" text-anchor="middle">0.704</text>
+<circle cx="511.6" cy="144.7" r="4.0" fill="#58a6ff" stroke="#0d1117" stroke-width="1.5"/>
+<text x="511.6" y="134.7" fill="#58a6ff" font-size="11" font-weight="600" text-anchor="middle">0.767</text>
+<circle cx="660.8" cy="149.9" r="4.0" fill="#58a6ff" stroke="#0d1117" stroke-width="1.5"/>
+<text x="660.8" y="139.9" fill="#58a6ff" font-size="11" font-weight="600" text-anchor="middle">0.760</text>
+<circle cx="810.0" cy="138.8" r="5.5" fill="#58a6ff" stroke="#0d1117" stroke-width="1.5"/>
+<text x="806.0" y="155.8" fill="#58a6ff" font-size="11" font-weight="600" text-anchor="middle">0.775</text>
+<text x="64.0" y="348" fill="#e6edf3" font-size="11.5" font-weight="600" text-anchor="middle">v0.1.0</text>
+<text x="64.0" y="364" fill="#8b949e" font-size="10.5" text-anchor="middle">TextCNN</text>
+<text x="213.2" y="348" fill="#e6edf3" font-size="11.5" font-weight="600" text-anchor="middle">v0.2.0</text>
+<text x="213.2" y="364" fill="#8b949e" font-size="10.5" text-anchor="middle">BiGRU-v0.2</text>
+<text x="362.4" y="348" fill="#e6edf3" font-size="11.5" font-weight="600" text-anchor="middle">v0.3.0</text>
+<text x="362.4" y="364" fill="#8b949e" font-size="10.5" text-anchor="middle">Mini Transf.</text>
+<text x="511.6" y="348" fill="#e6edf3" font-size="11.5" font-weight="600" text-anchor="middle">v0.3.1</text>
+<text x="511.6" y="364" fill="#8b949e" font-size="10.5" text-anchor="middle">BiGRU-v0.3</text>
+<text x="660.8" y="348" fill="#e6edf3" font-size="11.5" font-weight="600" text-anchor="middle">v0.5.0</text>
+<text x="660.8" y="364" fill="#8b949e" font-size="10.5" text-anchor="middle">KD (T²·BCE)</text>
+<text x="810.0" y="348" fill="#e6edf3" font-size="11.5" font-weight="600" text-anchor="middle">v0.5.1</text>
+<text x="810.0" y="364" fill="#8b949e" font-size="10.5" text-anchor="middle">KD (Bal. KL)</text>
+<circle cx="70" cy="380" r="4.5" fill="#58a6ff"/>
+<text x="80" y="384" fill="#c9d1d9" font-size="11.5">Macro-F1</text>
+<circle cx="168" cy="380" r="4.5" fill="#3fb950"/>
+<text x="178" y="384" fill="#c9d1d9" font-size="11.5">Micro-F1</text>
+<circle cx="266" cy="380" r="4.5" fill="#a371f7"/>
+<text x="276" y="384" fill="#c9d1d9" font-size="11.5">mAP</text>
+</svg>
