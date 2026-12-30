@@ -52,7 +52,7 @@ def create_app(
     num_threads: int | None = None,
 ) -> FastAPI:
     """Khởi tạo FastAPI app gắn kèm vòng đời nạp ChunkTagger vào app.state."""
-    resolved_dir = Path(artifact_dir or os.environ.get(ENV_ARTIFACT_DIR, "artifacts/v0.5.1"))
+    resolved_dir = Path(artifact_dir or os.environ.get(ENV_ARTIFACT_DIR, "artifacts/v1.1.0"))
     resolved_device = device or os.environ.get(ENV_DEVICE, "auto")
     resolved_backend = backend or os.environ.get(ENV_BACKEND, "auto")
     env_threads = os.environ.get(ENV_ORT_THREADS)

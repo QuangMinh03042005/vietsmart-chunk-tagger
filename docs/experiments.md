@@ -14,9 +14,14 @@ Tài liệu này tổng hợp toàn bộ hành trình cải tiến có kiểm so
 | `v0.3.1` | **Ablation**: `BiGRU-Attn` (`v0.2`) + data sạch (`v0.3`) | 11.0 MB | `0.7672` | **`0.8134`** | `0.8147` | `0.3521` | `0.0699` | `0.8251` | **`0.7626`** |
 | `v0.5.0` | KD `XLM-R` → `BiGRU-Attn` (`T²·BCE`, `α=0.6, T=2.0`) | 11.0 MB | `0.7602` | `0.8011` | `0.8175` | `0.3310` | `0.0755` | `0.8112` | `0.7586` |
 | `v0.5.1` *(Teacher)* | `FacebookAI/xlm-roberta-base` (278M params, AMP FP16) | ~1,100 MB | `0.7732` | `0.8214` | `0.8158` | **`0.3803`** | **`0.0689`** | — | — |
-| **`v0.5.1` *(Champion)*** | **KD `XLM-R` → `BiGRU-Attn` (Balanced KL, `α=0.25, T=1.5`)** | **11.0 MB** | **`0.7753`** | `0.8101` | **`0.8193`** | `0.3451` | `0.0719` | **`0.8268`** | `0.7376` |
+| `v0.5.1` *(Student)* | KD `XLM-R` → `BiGRU-Attn` (Balanced KL, `α=0.25, T=1.5`) | 11.0 MB | `0.7753` | `0.8101` | `0.8193` | `0.3451` | `0.0719` | `0.8268` | `0.7376` |
+| `v1.1.0` *(Teacher)* | `FacebookAI/xlm-roberta-base` (278M, data v1.1) | ~1,100 MB | `0.7898` | `0.8353` | `0.8336` | `0.3944` | `0.0629` | — | — |
+| **`v1.1.0` *(Champion)*** | **KD + Temp Scaling (`T=0.50`, `ECE 0.024`) + Threshold Cap** | **11.0 MB** | **`0.7756`** | **`0.8189`** | **`0.8240`** | `0.3451` | **`0.0694`** | **`0.8317`** | **`0.7639`** |
 
 ![Model Progression](figures/version_progression.svg)
+
+> [!TIP]
+> **Kết quả sau khi triển khai `v1.1.0` xử lý cả 3 lỗi gốc ở mục 4:** `ECE` giảm **4.1×** (`0.0983 → 0.0238`), `Brier` giảm **40%** (`0.0262 → 0.0158`), `xa_hoi_tong_hop` tăng `0.4865 → 0.5185` (kéo `html` μF1 `+0.0263`), `che_tai_xu_phat` tăng `0.5833 → 0.6087`, `quy_dinh_nghia_vu` tăng `0.6154 → 0.6364` (ngưỡng hạ gọn từ `0.83 → 0.4471`).
 
 ---
 

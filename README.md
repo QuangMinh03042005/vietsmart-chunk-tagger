@@ -9,11 +9,11 @@
 
 Hệ thống Deep Learning **PyTorch** gán nhãn đa nhãn (14 nhãn: 8 `domain` + 6 `function`) cho chunk văn bản tiếng Việt của [`vietsmart-rag`](https://github.com/QuangMinh03042005/vietsmart-rag) — thiết kế **tách rời hoàn toàn** giữa Training (`tagger-train`) và Production Inference (`tagger-infer`: SDK, CLI, FastAPI, Docker, ONNX Runtime).
 
-> **Điểm nổi bật kỹ thuật (`v1.0.0`):**
-> - **Student 3.4M vượt Teacher 278M (nén ~100×)**: Chưng cất tri thức cân bằng Bernoulli KL từ `FacebookAI/xlm-roberta-base` (~1.1 GB) xuống `BiGRU-Attention` (**`11.04 MB` INT8**), đạt **`Macro-F1 = 0.7753`** (vs Teacher `0.7732`) và **`mAP = 0.8193`** trên bộ Gold Benchmark độc lập (0 rò rỉ dữ liệu).
-> - **Suy luận CPU tốc độ cao, 0 thư viện Hugging Face**: `ONNX FP32` tăng tốc **`3.64×`** ở `batch=1` (**`11.42 ms/chunk`**, parity `1.7e-6`); `ONNX INT8` đạt **`179.9 chunks/sec`** ở `batch=64`.
-> - **Đánh giá thực tế read-only trên 5.234 chunks thật** của `vietsmart-rag/data/rag-core/rag.db`: độ phủ **99.77%** (`zero_tag_rate = 0.0023`, trung bình `2.39` nhãn/chunk).
-> - **Kỹ thuật chuẩn Production**: `uv` workspace tách package, `basedpyright` **0 lỗi**, `ruff` sạch, **32 tests offline**, Docker multi-stage non-root, CI tự động kiểm tra image sạch 0 thư viện training.
+> **Điểm nổi bật kỹ thuật (`v1.1.0`):**
+> - **All-Time Champion `v1.1.0` (`11.04 MB` INT8)**: `BiGRU-Attention` (3.4M tham số) + Balanced Bernoulli KL KD từ `XLM-RoBERTa-base` (278M) + Temperature Scaling (`ECE`: `0.0983 → 0.0238`, **giảm 4.1×**!) + Bounded Thresholds — đạt **`Macro-F1 = 0.7756`**, **`Micro-F1 = 0.8189`**, **`mAP = 0.8240`**, **`Hamming Loss = 0.0694`** trên Gold Benchmark độc lập (0 rò rỉ dữ liệu).
+> - **Suy luận CPU tốc độ cao, 0 thư viện Hugging Face**: `ONNX INT8` (`11.04 MB`, parity `1.2e-6`, ΔF1 = `0.0000`) đạt **`11.43 ms/chunk`** (`batch=1`, tăng tốc **`3.60×`**) và **`5.64 ms/chunk`** (`batch=64`, **`177.3 chunks/sec`**).
+> - **Đánh giá thực tế read-only trên 5.234 chunks thật** của `vietsmart-rag/data/rag-core/rag.db`: độ phủ **99.14%** (`zero_tag_rate = 0.0086`, trung bình `2.41` nhãn/chunk).
+> - **Kỹ thuật chuẩn Production**: `uv` workspace tách package, `basedpyright` **0 lỗi**, `ruff` sạch, **36 tests offline**, Docker multi-stage non-root, CI tự động kiểm tra image sạch 0 thư viện training, Active Learning CLI (`select-uncertain`).
 
 ---
 
@@ -27,7 +27,9 @@ Hệ thống Deep Learning **PyTorch** gán nhãn đa nhãn (14 nhãn: 8 `domain
 | `v0.3.1` | Controlled Ablation: `BiGRU-Attn` + data sạch `v0.3` | 11.0 MB | `0.7672` | **`0.8134`** | `0.8147` | `0.8251` |
 | `v0.5.0` | KD `XLM-R` → `BiGRU-Attn` (`T²·BCE`, lệch thang đo) | 11.0 MB | `0.7602` | `0.8011` | `0.8175` | `0.8112` |
 | `v0.5.1` *(Teacher)* | `FacebookAI/xlm-roberta-base` (278M params) | ~1,100 MB | `0.7732` | `0.8214` | `0.8158` | — |
-| **`v0.5.1` *(Champion)*** | **KD `XLM-R` → `BiGRU-Attn` (Balanced Bernoulli KL)** | **11.0 MB** | **`0.7753`** | `0.8101` | **`0.8193`** | **`0.8268`** |
+| `v0.5.1` *(Student)* | KD `XLM-R` → `BiGRU-Attn` (Balanced Bernoulli KL) | 11.0 MB | `0.7753` | `0.8101` | `0.8193` | `0.8268` |
+| `v1.1.0` *(Teacher)* | `FacebookAI/xlm-roberta-base` (278M, data v1.1) | ~1,100 MB | `0.7898` | `0.8353` | `0.8336` | — |
+| **`v1.1.0` *(Champion)*** | **KD + Temp Scaling (`ECE 0.024`) + Threshold Cap** | **11.0 MB** | **`0.7756`** | **`0.8189`** | **`0.8240`** | **`0.8317`** |
 
 ![Tiến hóa chất lượng Model](docs/figures/version_progression.svg)
 
@@ -42,10 +44,10 @@ Hệ thống Deep Learning **PyTorch** gán nhãn đa nhãn (14 nhãn: 8 `domain
 ### Cách A — Tải Model Release Bundle & Chạy Docker API
 
 ```powershell
-# 1. Tải & giải nén Champion v0.5.1 từ GitHub Release v1.0.0 (hoặc copy vào artifacts/v0.5.1)
-curl -L -o vietsmart-chunk-tagger-v1.0.0.tar.gz `
-  https://github.com/QuangMinh03042005/vietsmart-chunk-tagger/releases/download/v1.0.0/vietsmart-chunk-tagger-v1.0.0.tar.gz
-mkdir artifacts && tar -xzf vietsmart-chunk-tagger-v1.0.0.tar.gz -C artifacts
+# 1. Tải & giải nén Champion v1.1.0 từ GitHub Release v1.1.0 (hoặc copy vào artifacts/v1.1.0)
+curl -L -o vietsmart-chunk-tagger-v1.1.0.tar.gz `
+  https://github.com/QuangMinh03042005/vietsmart-chunk-tagger/releases/download/v1.1.0/vietsmart-chunk-tagger-v1.1.0.tar.gz
+mkdir artifacts && tar -xzf vietsmart-chunk-tagger-v1.1.0.tar.gz -C artifacts
 
 # 2. Khởi chạy FastAPI Microservice bằng Docker (cổng 8002, backend=onnx)
 Copy-Item .env.example .env
@@ -180,5 +182,5 @@ uv run pytest -q
 - [CHANGELOG.md](CHANGELOG.md) — Lịch sử thay đổi theo chuẩn Semantic Versioning.
 
 [ci]: https://github.com/QuangMinh03042005/vietsmart-chunk-tagger/actions/workflows/ci.yml
-[release]: https://github.com/QuangMinh03042005/vietsmart-chunk-tagger/releases/tag/v1.0.0
+[release]: https://github.com/QuangMinh03042005/vietsmart-chunk-tagger/releases/tag/v1.1.0
 [license]: LICENSE

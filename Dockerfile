@@ -22,7 +22,7 @@ FROM python:3.12-slim-bookworm AS runtime
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
-    TAGGER_ARTIFACT_DIR=/app/artifacts/v0.5.1 \
+    TAGGER_ARTIFACT_DIR=/app/artifacts/v1.1.0 \
     TAGGER_BACKEND=onnx \
     TAGGER_DEVICE=cpu \
     TAGGER_HOST=0.0.0.0 \

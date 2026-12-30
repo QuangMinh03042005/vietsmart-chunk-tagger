@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from tagger_infer.artifact import (
+    CALIBRATION_FILE,
     ONNX_FILE,
     ONNX_INT8_FILE,
     REQUIRED_CONFIG_FILES,
@@ -38,6 +39,8 @@ def package_release_bundle(
         raise FileNotFoundError(f"Artifact tại {artifact_dir} thiếu file cấu hình: {missing}")
 
     selected_names: list[str] = list(REQUIRED_CONFIG_FILES)
+    if (artifact_dir / CALIBRATION_FILE).is_file():
+        selected_names.append(CALIBRATION_FILE)
     weight_files: list[str] = []
 
     if include_pt and (artifact_dir / WEIGHTS_FILE).is_file():
